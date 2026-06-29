@@ -1,0 +1,62 @@
+﻿<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ====================== Colors ====================== -->
+    <Color x:Key="Color.AppBackground">#FF1E1E1E</Color>
+    <Color x:Key="Color.TopBarBackground">#FF2B2B2B</Color>
+    <Color x:Key="Color.WorkspaceBackground">#FF3D3D40</Color>
+    <Color x:Key="Color.LeftRailBackground">#FF252526</Color>
+    <Color x:Key="Color.RightPanelBackground">#FF252526</Color>
+    <Color x:Key="Color.StatusBarBackground">#FF2B2B2B</Color>
+
+    <Color x:Key="Color.TextPrimary">#FFF2F2F2</Color>
+    <Color x:Key="Color.TextSecondary">#FFCCCCCC</Color>
+
+    <Color x:Key="Color.ButtonHoverBackground">#FF555555</Color>
+    <Color x:Key="Color.ButtonPressedBackground">#FF2B2B2B</Color>
+
+    <Color x:Key="Color.TabStripBackground">#FF2B2F33</Color>
+    <Color x:Key="Color.TabStripBorder">#FF4D545C</Color>
+    <Color x:Key="Color.TabStripEdgeTop">#FF707981</Color>
+    <Color x:Key="Color.TabStripEdgeBottom">#FF202327</Color>
+    <Color x:Key="Color.TabItemBackground">#FF3C3C3C</Color>
+
+    <Color x:Key="Color.TabToggleBackground">#FF3A3F45</Color>
+    <Color x:Key="Color.TabToggleBorder">#FF606872</Color>
+    <Color x:Key="Color.TabToggleForeground">#FFD7DEE6</Color>
+
+    <Color x:Key="Color.TabForeground">#FFD4D4D4</Color>
+    <Color x:Key="Color.TabSelectedForeground">#FFFFFFFF</Color>
+    <Color x:Key="Color.TabHighlight">#FFFFF59D</Color>
+    <Color x:Key="Color.ForegroundMuted">#FF9DA3AA</Color>
+
+    <!-- ====================== Brushes ====================== -->
+    <SolidColorBrush x:Key="Brush.AppBackground" Color="{StaticResource Color.AppBackground}"/>
+    <SolidColorBrush x:Key="Brush.TopBarBackground" Color="{StaticResource Color.TopBarBackground}"/>
+    <SolidColorBrush x:Key="Brush.WorkspaceBackground" Color="{StaticResource Color.WorkspaceBackground}"/>
+    <SolidColorBrush x:Key="Brush.LeftRailBackground" Color="{StaticResource Color.LeftRailBackground}"/>
+    <SolidColorBrush x:Key="Brush.RightPanelBackground" Color="{StaticResource Color.RightPanelBackground}"/>
+    <SolidColorBrush x:Key="Brush.StatusBarBackground" Color="{StaticResource Color.StatusBarBackground}"/>
+
+    <SolidColorBrush x:Key="Brush.TextPrimary" Color="{StaticResource Color.TextPrimary}"/>
+    <SolidColorBrush x:Key="Brush.TextSecondary" Color="{StaticResource Color.TextSecondary}"/>
+
+    <SolidColorBrush x:Key="Brush.ButtonHoverBackground" Color="{StaticResource Color.ButtonHoverBackground}"/>
+    <SolidColorBrush x:Key="Brush.ButtonPressedBackground" Color="{StaticResource Color.ButtonPressedBackground}"/>
+
+    <SolidColorBrush x:Key="Brush.TabStripBackground" Color="{StaticResource Color.TabStripBackground}"/>
+    <SolidColorBrush x:Key="Brush.TabStripBorder" Color="{StaticResource Color.TabStripBorder}"/>
+    <SolidColorBrush x:Key="Brush.TabStripEdgeTop" Color="{StaticResource Color.TabStripEdgeTop}"/>
+    <SolidColorBrush x:Key="Brush.TabStripEdgeBottom" Color="{StaticResource Color.TabStripEdgeBottom}"/>
+    <SolidColorBrush x:Key="Brush.TabItemBackground" Color="{StaticResource Color.TabItemBackground}"/>
+
+    <SolidColorBrush x:Key="Brush.TabToggleBackground" Color="{StaticResource Color.TabToggleBackground}"/>
+    <SolidColorBrush x:Key="Brush.TabToggleBorder" Color="{StaticResource Color.TabToggleBorder}"/>
+    <SolidColorBrush x:Key="Brush.TabToggleForeground" Color="{StaticResource Color.TabToggleForeground}"/>
+
+    <SolidColorBrush x:Key="Brush.TabForeground" Color="{StaticResource Color.TabForeground}"/>
+    <SolidColorBrush x:Key="Brush.TabSelectedForeground" Color="{StaticResource Color.TabSelectedForeground}"/>
+    <SolidColorBrush x:Key="Brush.TabHighlight" Color="{StaticResource Color.TabHighlight}"/>
+    <SolidColorBrush x:Key="Brush.ForegroundMuted" Color="{StaticResource Color.ForegroundMuted}"/>
+</ResourceDictionary>

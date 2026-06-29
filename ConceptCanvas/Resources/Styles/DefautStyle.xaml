@@ -1,0 +1,98 @@
+﻿<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Unified UI font set: English + Chinese -->
+    <FontFamily x:Key="FontFamily.UiEn">Segoe UI</FontFamily>
+    <FontFamily x:Key="FontFamily.UiZh">Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="FontFamily.Ui">Segoe UI, Microsoft YaHei UI</FontFamily>
+
+    <!-- Apply unified font to common UI roots -->
+    <Style TargetType="Window">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.Ui}"/>
+    </Style>
+
+    <Style TargetType="UserControl">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.Ui}"/>
+    </Style>
+
+    <Style TargetType="Control">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.Ui}"/>
+    </Style>
+
+    <Style TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.Ui}"/>
+    </Style>
+
+    <Style TargetType="TextElement">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.Ui}"/>
+    </Style>
+
+    <!-- Global default Button style -->
+    <Style TargetType="Button">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border
+                        x:Name="border"
+                        Background="{TemplateBinding Background}"
+                        CornerRadius="0">
+                        <ContentPresenter
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+                    </Border>
+
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter
+                                TargetName="border"
+                                Property="Background"
+                                Value="{DynamicResource Brush.ButtonHoverBackground}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter
+                                TargetName="border"
+                                Property="Background"
+                                Value="{DynamicResource Brush.ButtonPressedBackground}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Global default ToggleButton style -->
+    <Style TargetType="ToggleButton">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border
+                        x:Name="border"
+                        Background="{TemplateBinding Background}"
+                        CornerRadius="0">
+                        <ContentPresenter
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+                    </Border>
+
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter
+                                TargetName="border"
+                                Property="Background"
+                                Value="{DynamicResource Brush.ButtonHoverBackground}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter
+                                TargetName="border"
+                                Property="Background"
+                                Value="{DynamicResource Brush.ButtonPressedBackground}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

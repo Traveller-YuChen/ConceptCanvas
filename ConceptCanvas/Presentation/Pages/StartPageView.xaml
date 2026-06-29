@@ -1,0 +1,31 @@
+﻿<UserControl x:Class="ConceptCanvas.Presentation.Pages.StartPageView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource Brush.WorkspaceBackground}">
+    <Grid Margin="28">
+        <StackPanel>
+            <TextBlock Text="{Binding Title}"
+                       FontSize="28"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextPrimary}"/>
+
+            <TextBlock Margin="0,10,0,0"
+                       Text="{Binding Description}"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextSecondary}"
+                       FontSize="14"/>
+
+            <Border Margin="0,20,0,0"
+                    Padding="16"
+                    CornerRadius="8"
+                    BorderBrush="{DynamicResource Brush.TabStripBorder}"
+                    BorderThickness="1"
+                    Background="{DynamicResource Brush.TabToggleBackground}">
+                <TextBlock Text="Page system preview is connected: Controller lifecycle + DataSource + View."
+                           Foreground="{DynamicResource Brush.TextSecondary}"
+                           FontSize="13"/>
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>
+

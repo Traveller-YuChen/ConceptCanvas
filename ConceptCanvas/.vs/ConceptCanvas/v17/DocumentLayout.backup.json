@@ -1,0 +1,68 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "E:\\07-\u5386\u53F2\u5F52\u6863\\ConceptCanvas\\v-0.06\\ConceptCanvas\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{C99B69A3-22E6-49B9-A2B5-C8FDB33F792F}|ConceptCanvas.csproj|e:\\07-\u5386\u53F2\u5F52\u6863\\conceptcanvas\\v-0.06\\conceptcanvas\\presentation\\windows\\main\\mainwindow.xaml||{F11ACC28-31D1-4C80-A34B-F4E09D3D753C}",
+      "RelativeMoniker": "D:0:0:{C99B69A3-22E6-49B9-A2B5-C8FDB33F792F}|ConceptCanvas.csproj|solutionrelative:presentation\\windows\\main\\mainwindow.xaml||{F11ACC28-31D1-4C80-A34B-F4E09D3D753C}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 1,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedHeight": 250,
+          "SelectedChildIndex": 2,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{d78612c7-9962-4b83-95d9-268046dad23a}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{004be353-6879-467c-9d1e-9ac23cdf6d49}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "MainWindow.xaml",
+              "DocumentMoniker": "E:\\07-\u5386\u53F2\u5F52\u6863\\ConceptCanvas\\v-0.06\\ConceptCanvas\\Presentation\\Windows\\Main\\MainWindow.xaml",
+              "RelativeDocumentMoniker": "Presentation\\Windows\\Main\\MainWindow.xaml",
+              "ToolTip": "E:\\07-\u5386\u53F2\u5F52\u6863\\ConceptCanvas\\v-0.06\\ConceptCanvas\\Presentation\\Windows\\Main\\MainWindow.xaml",
+              "RelativeToolTip": "Presentation\\Windows\\Main\\MainWindow.xaml",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.003549|",
+              "WhenOpened": "2026-04-08T17:58:34.415Z",
+              "EditorCaption": ""
+            }
+          ]
+        },
+        {
+          "DockedHeight": 200,
+          "SelectedChildIndex": -1,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{3ae79031-e1bc-11d0-8f78-00a0c9110057}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
+            }
+          ]
+        },
+        {
+          "DockedHeight": 381,
+          "SelectedChildIndex": -1,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{34e76e81-ee4a-11d0-ae2e-00a0c90fffc3}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

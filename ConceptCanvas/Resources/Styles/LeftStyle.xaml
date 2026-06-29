@@ -1,0 +1,49 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 左侧按钮 ToolTip 样式 -->
+    <Style x:Key="LeftBarToolTipStyle" TargetType="ToolTip">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="HasDropShadow" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border
+                        Background="{DynamicResource Brush.TopBarBackground}"
+                        Padding="8"
+                        CornerRadius="4">
+                        <ContentPresenter Margin="0" RecognizesAccessKey="True"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 左侧功能按钮样式 -->
+    <Style
+        x:Key="LeftBarButtonStyle"
+        TargetType="Button"
+        BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="FontFamily" Value="{DynamicResource FontFamily.UiZh}"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Margin" Value="7,4"/>
+        <Setter Property="Background" Value="{DynamicResource Brush.LeftRailBackground}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+
+        <!-- ToolTip 配置 -->
+        <Setter Property="ToolTipService.InitialShowDelay" Value="400"/>
+        <Setter Property="ToolTipService.ShowDuration" Value="400"/>
+        <Setter Property="ToolTipService.Placement" Value="Right"/>
+        <Setter Property="ToolTip">
+            <Setter.Value>
+                <ToolTip
+                    Style="{StaticResource LeftBarToolTipStyle}"
+                    Content="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}"
+                    FontFamily="{DynamicResource FontFamily.UiZh}"/>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

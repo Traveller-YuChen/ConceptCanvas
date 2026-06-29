@@ -1,0 +1,16 @@
+﻿<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ====================== Colors（Machine） ====================== -->
+    <Color x:Key="Color.TabForeground">#D4D4D4</Color>
+    <Color x:Key="Color.TabSelectedForeground">#FFFFFF</Color>
+    <Color x:Key="Color.TabHighlight">#FFF59D</Color>
+    <Color x:Key="Color.ForegroundMuted">#9DA3AA</Color>
+
+    <!-- ====================== Brushes ====================== -->
+    <SolidColorBrush x:Key="Brush.TabForeground" Color="{StaticResource Color.TabForeground}"/>
+    <SolidColorBrush x:Key="Brush.TabSelectedForeground" Color="{StaticResource Color.TabSelectedForeground}"/>
+    <SolidColorBrush x:Key="Brush.TabHighlight" Color="{StaticResource Color.TabHighlight}"/>
+    <SolidColorBrush x:Key="Brush.ForegroundMuted" Color="{StaticResource Color.ForegroundMuted}"/>
+</ResourceDictionary>
