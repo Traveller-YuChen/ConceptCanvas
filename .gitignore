@@ -1,4 +1,14 @@
-项目说明/
+# 本机 IDE 配置
 .vscode/
 .vs/
-ConceptCanvas/artifacts
+*.csproj.user
+*.suo
+
+# .NET 构建输出和本地验证产物
+[Bb]in/
+[Oo]bj/
+/ConceptCanvas/artifacts/*
+!/ConceptCanvas/artifacts/项目说明/
+
+# 应用生成的工作副本、草稿和用户保存的文本
+.runtime-data/
