@@ -16,6 +16,7 @@ namespace ConceptCanvas.TextEditor
         private string _hiddenWorkPath = string.Empty;
         private string _targetPath = string.Empty;
         private bool _isOpenedFromExisting;
+        internal bool HasBackingFile => _isOpenedFromExisting;
 
         public TextPageController(Guid pageId, PageState state, object view, TextPageDataSource dataSource, PageOpenOptions? options)
             : base(pageId, state, view, "TextPage")

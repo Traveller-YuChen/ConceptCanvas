@@ -43,7 +43,8 @@ namespace ConceptCanvas.Shell
 
             try
             {
-                await _viewModel.EnsureStartPageAsync();
+                SessionReady = RestoreSessionAsync();
+                await SessionReady;
             }
             catch (Exception ex)
             {

@@ -21,6 +21,7 @@ internal static class CanvasChecks
         {
             var app = new ConceptCanvas.App();
             app.InitializeComponent();
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
                 new Action(() => app.MainWindow.Opacity = 0));
             app.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
@@ -236,15 +237,93 @@ internal static class CanvasChecks
         Require(view.Details.TitleLabel.Text == "沈岚" && view.Details.BodyEditor.SelectedText == "商会"
             && model.SaveStatus == "未保存", "正文定位失败");
         if (Environment.GetEnvironmentVariable("CC_SEARCH") is string createPreview) Snapshot(createPreview);
+        var details = view.Details;
+        var body = details.BodyEditor;
+        string previousBody = body.Text;
+        body.SelectAll();
+        body.SelectedText = "## 守塔人\r\n**沈岚** · 渡口商会前任会长\r\n\r\n> 雾起之前，记得点灯。\r\n\r\n### 随身物件\r\n- 一把铜钥匙\r\n- 一封没有署名的信";
+        string markdownBody = body.Text;
+        body.Select(3, 3);
+        Click(details.Mode);
+        Tick();
+        w.UpdateLayout();
+        string ReadBody()
+        {
+            var doc = details.Reader.Document!;
+            return new System.Windows.Documents.TextRange(doc.ContentStart, doc.ContentEnd).Text;
+        }
+        Require(details.Reader.IsVisible && !body.IsVisible && ReadBody().Contains("守塔人") &&
+            !ReadBody().Contains("**") && model.SaveStatus == "未保存", "节点未显示最新正文");
+        if (Environment.GetEnvironmentVariable("CC_NODE") is string nodeImage) Snapshot(nodeImage);
+        var oldWidth = view.DetailsColumn.Width;
+        view.DetailsColumn.Width = new GridLength(200);
+        Tick();
+        if (Environment.GetEnvironmentVariable("CC_NODE_NARROW") is string narrowNode) Snapshot(narrowNode);
+        view.DetailsColumn.Width = oldWidth;
+        model.SaveTo(chart);
+        Require(CanvasFile.Read(chart).Nodes.Single(n => n.Id == captain.Id).Body == markdownBody, "画布未保留 Markdown 源码");
+        Click(details.Mode);
+        Require(body.SelectedText == "守塔人" && body.CanUndo && model.SaveStatus == "已保存", "阅读影响选区或保存状态");
+        body.Undo();
+        Require(body.Text == previousBody && model.SaveStatus == "未保存", "阅读后节点无法撤销");
+        Click(details.Mode);
+        Require(view.Locate(guild.Id, null, null, "渡口商会") && details.Reader.IsVisible &&
+            details.Placeholder.IsVisible && !ReadBody().Contains("三年前"), "空正文残留上一节点内容");
+        Require(view.Locate(captain.Id, null, null, "沈岚"), "节点标题定位失败");
+        Require(details.Reader.IsVisible && ReadBody().Contains("三年前") && !body.CanUndo, "换节点阅读内容或撤销记录串页");
+        view.Viewport.Focus();
+        view.Viewport.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w),
+            Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Require(body.IsVisible && details.TitleLabel.Text == "沈岚", "退出阅读时丢失节点");
+        Click(details.Mode);
+        Wait(w.JumpAsync(Find("旧友").Single()));
+        Require(body.IsVisible && body.SelectedText == "旧友" && details.Reader.Document == null, "阅读时搜索定位失败");
+        Click(details.Mode);
+        Console.WriteLine("PASS  节点 Markdown 阅读、保存回读、撤销、切换与搜索定位");
         Wait(w.JumpAsync(Find("会长").Single()));
-        Require(view.Details.TitleLabel.Text == "" && model.Edges.Count == 3, "关系定位失败");
+        Require(!details.Mode.IsVisible && details.Reader.Document == null && view.Details.TitleLabel.Text == "" && model.Edges.Count == 3, "关系定位失败");
         Wait(w.JumpAsync(Find("渡口商会").Single(h => h.Node == guild.Id)));
         Require(view.Details.TitleLabel.Text == "渡口商会", "同名正文和标题混淆");
         Console.WriteLine("PASS 6/17  跨目录、未保存画布正文、关系及标题跳转");
         Wait(w.JumpAsync(Find("旧址").Single()));
         Require(vm.TabManager.SelectedItem == tab &&
             ((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.SelectedText == "旧址", "未保存文本定位失败");
+        var md = (ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!;
+        Require(md.Mode.IsVisible, "Markdown 入口缺失");
+        string original = md.Editor.Text;
+        md.Editor.SelectAll();
+        md.Editor.SelectedText = "# 白塔\r\n\r\n**雾港** · 西岸航标，守塔人称它为 *归帆之眼*。\r\n\r\n" +
+            "> 雾起时，第三声钟响之前，船只不得离开旧址。\r\n\r\n## 守塔人\r\n\r\n" +
+            "| 姓名 | 身份 | 去向 |\r\n| --- | --- | --- |\r\n| 沈岚 | 前任守塔人 | 渡口商会 |\r\n| 林远 | 学徒 | 下落不明 |\r\n\r\n" +
+            "## 线索\r\n\r\n- 钟楼的钥匙交给了谁？\r\n- 参见 [渡口商会](商会.md) 的航行日志。\r\n\r\n~~~text\r\n档案编号   WH-03\r\n~~~";
+        md.Editor.Select(2, 2);
+        Click(md.Mode);
+        Tick();
+        w.UpdateLayout();
+        var doc = md.Reader.Document!;
+        var rendered = new System.Windows.Documents.TextRange(doc.ContentStart, doc.ContentEnd).Text;
+        Require(md.Reader.IsVisible && !md.Editor.IsVisible && rendered.Contains("雾港") &&
+            !rendered.Contains("**") && doc.Blocks.OfType<System.Windows.Documents.Table>().Any() &&
+            doc.Blocks.OfType<System.Windows.Documents.List>().Any() && text.Status == "未保存" &&
+            File.ReadAllText(first) == "灯塔", "阅读未使用未保存的 Markdown 或写入磁盘");
+        if (Environment.GetEnvironmentVariable("CC_MD") is string image) Snapshot(image);
+        var settings = ConceptCanvas.TextEditor.TextDisplaySettings.Current;
+        int oldSize = settings.FontSize;
+        settings.FontSize = oldSize + 2;
+        Tick();
+        Require(md.Reader.Document.FontSize == oldSize + 2, "阅读字号未同步");
+        settings.FontSize = oldSize;
+        Tick();
+        Click(md.Mode);
+        Require(md.Editor.SelectedText == "白塔" && md.Editor.CanUndo, "选区或撤销栈丢失");
+        md.Editor.Undo();
+        Require(md.Editor.Text == original && text.Content == original, "阅读后撤销失败");
+        Click(md.Mode);
+        Wait(w.JumpAsync(Find("旧址").Single()));
+        Require(md.Editor.IsVisible && md.Editor.SelectedText == "旧址", "阅读模式下检索定位失败");
+        Console.WriteLine("PASS  Markdown 排版、未保存内容、选区、撤销与搜索定位");
         Wait(w.JumpAsync(Find("旧港重开").Single()));
+        Require(!((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Mode.IsVisible, "TXT 显示阅读入口");
         Require(((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.SelectedText == "旧港重开", "换行后定位失败");
         Wait(w.JumpAsync(Find("旧港关系图").Single()));
         Require(vm.CurrentPage == view && Find("白塔.md").Length == 2, "文件名检索错误");
@@ -338,7 +417,11 @@ internal static class CanvasChecks
         Require(File.Exists(created), "确认后没有创建文本");
         while (vm.TabManager.Tabs.Count == existing) Tick();
         ((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.AppendText("北塔笔记");
+        var noteView = (ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!;
+        Click(noteView.Mode);
         Wait(vm.SaveCurrentPageAsync());
+        Require(noteView.Reader.IsVisible, "保存时退出了阅读视图");
+        Click(noteView.Mode);
         Require(File.ReadAllText(created) == "北塔笔记" && Find("北塔笔记").Single().Path == created, "保存或检索位置错误");
         w.Query.Clear();
         Wait(vm.OpenLocalFileAsync(created));
@@ -411,6 +494,7 @@ internal static class CanvasChecks
         w.Close();
         Require(prompted && w.IsVisible && text.Content == "灯塔旧址" && File.ReadAllText(first) == "灯塔"
             && vm.TabManager.Tabs.Contains(tab), "退出未保护后台文本");
+        Require(!File.Exists(MainWindow.SessionPath), "取消退出写入会话");
         Console.WriteLine("PASS 15/17  退出提示后台文本，取消保留修改");
 
         bool failed = false;
@@ -464,10 +548,67 @@ internal static class CanvasChecks
         string changed = Path.Combine(b, "新址.md");
         Require(text.FilePath == changed && tab.Title == "新址.md", "重命名未同步");
         ((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.AppendText("重建");
+        vm.TabManager.PinTab(tab);
+        w.FolderPanel.Visibility = Visibility.Collapsed;
         Respond(dialog => Click(dialog.SaveButton));
         w.Close();
         Require(!w.IsVisible && !File.Exists(first) && File.ReadAllText(changed) == "灯塔旧址重建", "保存后未正常退出");
         Console.WriteLine("PASS 17/17  同名文件分别保存、取消、放弃及保存退出");
+        Require(File.Exists(MainWindow.SessionPath), "退出未记录会话");
+        MainWindow Restart()
+        {
+            var next = new MainWindow { Opacity = 0 };
+            next.Show();
+            Tick();
+            Wait(next.SessionReady);
+            return next;
+        }
+        var again = Restart();
+        var restored = (MainWindowViewModel)again.DataContext;
+        string[] Paths(MainWindowViewModel context) => context.TabManager.Tabs.Select(t =>
+            context.PageManager.TryGetState(t.PageId, out var state) ? state!.Path : "").ToArray();
+        var expected = Paths(vm).Where(p => p.Length == 0 || File.Exists(p)).ToArray();
+        Require(Paths(restored).SequenceEqual(expected) && restored.TabManager.Tabs[0].IsPinned &&
+            restored.TabManager.SelectedItem == restored.TabManager.Tabs[0] &&
+            restored.CurrentPage is ConceptCanvas.TextEditor.TextPageView currentText &&
+            currentText.Editor.Text == "灯塔旧址重建", "恢复顺序、固定标签、当前页或文件内容错误");
+        Require(Equals(again.FolderTitle.ToolTip, root) && !again.FolderPanel.IsVisible, "目录或收起状态未恢复");
+        string recorded = File.ReadAllText(MainWindow.SessionPath);
+        ((ConceptCanvas.TextEditor.TextPageView)restored.CurrentPage!).Editor.AppendText("临时改动");
+        Respond(dialog => dialog.Close());
+        again.Close();
+        Require(again.IsVisible && recorded == File.ReadAllText(MainWindow.SessionPath), "取消退出覆盖原会话");
+        Respond(dialog => Click(dialog.DiscardButton));
+        again.Close();
+        File.Move(changed, first);
+        File.WriteAllText(chart, "{");
+        var partial = Restart();
+        var remaining = (MainWindowViewModel)partial.DataContext;
+        Require(partial.SessionNotice.IsVisible && !Paths(remaining).Contains(changed) &&
+            !Paths(remaining).Contains(chart) && Paths(remaining).Contains(path), "一个失效文件中断了恢复");
+        partial.Close();
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(MainWindow.SessionPath))!;
+        saved["Folder"] = Path.Combine(root, "不存在的目录");
+        var savedTabs = saved["Tabs"]!.AsArray();
+        savedTabs.Add(savedTabs[0]!.DeepClone());
+        File.WriteAllText(MainWindow.SessionPath, saved.ToJsonString());
+        var missingRoot = Restart();
+        var valid = (MainWindowViewModel)missingRoot.DataContext;
+        Require(!missingRoot.FolderPanel.IsVisible && missingRoot.SessionNotice.IsVisible &&
+            Paths(valid).Contains(path) && Paths(valid).Distinct().Count() == valid.TabManager.Count,
+            "失效目录影响文件恢复或重复路径产生多个标签");
+        missingRoot.Close();
+        File.WriteAllText(MainWindow.SessionPath, "{");
+        var fallback = Restart();
+        var home = (MainWindowViewModel)fallback.DataContext;
+        Require(fallback.SessionNotice.IsVisible && home.TabManager.SelectedItem?.Definition.Type == PageType.startPage,
+            "损坏会话未回到主页");
+        Wait(home.Navigation.CloseTabAsync(home.TabManager.SelectedItem!));
+        fallback.Close();
+        var emptyWindow = Restart();
+        Require(!((MainWindowViewModel)emptyWindow.DataContext).TabManager.HasTabs, "主动清空标签后出现多余主页");
+        emptyWindow.Close();
+        Console.WriteLine("PASS  会话恢复、固定顺序、当前页、目录显隐、失效路径与损坏记录");
     }
 
 }

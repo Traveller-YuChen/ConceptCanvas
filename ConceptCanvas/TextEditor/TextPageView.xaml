@@ -10,7 +10,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="36"/>
         </Grid.RowDefinitions>
-        <Grid Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}">
+        <Grid x:Name="SourcePane" Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}">
             <Grid.Resources>
                 <BooleanToVisibilityConverter x:Key="VisibleIf"/>
             </Grid.Resources>
@@ -45,10 +45,18 @@
                 </StackPanel>
             </Border>
         </Grid>
+        <FlowDocumentScrollViewer x:Name="Reader" Visibility="Collapsed" IsToolBarVisible="False"
+            Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
+            Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}"
+            MaxWidth="880" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Markdown 阅读"
+            Template="{StaticResource MarkdownScrollTemplate}"/>
         <Border Grid.Row="1" Background="{DynamicResource Brush.TopBarBackground}" Padding="12,0"
                 BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,1,0,0">
             <DockPanel VerticalAlignment="Center">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Mode" Click="SwitchMode" Content="阅读" Visibility="Collapsed"
+                            Style="{StaticResource PanelAction}" Foreground="{DynamicResource Brush.TabHighlight}"
+                            ToolTip="切换 Markdown 阅读与编辑  Ctrl+E" MinWidth="60"/>
                     <Button x:Name="Position" Click="GoToLine" Padding="8,0" MinWidth="112" Height="26"
                             Foreground="{DynamicResource Brush.TextSecondary}" Background="Transparent" ToolTip="跳转到行  Ctrl+G"/>
                 </StackPanel>

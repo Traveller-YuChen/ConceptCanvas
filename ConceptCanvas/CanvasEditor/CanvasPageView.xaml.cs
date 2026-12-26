@@ -74,6 +74,7 @@ public partial class CanvasPageView : UserControl
             int at = node.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase);
             if (at < 0 && !node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) return false;
             if (!DetailsVisible) TogglePanel();
+            if (at >= 0) Details.ShowSource();
             SelectNode(card);
             UpdateLayout();
             center = new Point(node.X + card.ActualWidth / 2, node.Y + card.ActualHeight / 2);
@@ -398,10 +399,22 @@ public partial class CanvasPageView : UserControl
             FinishEditing(e.Key == Key.Escape);
             Viewport.Focus();
         }
+        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control && _selected != null)
+        {
+            if (!e.IsRepeat)
+            {
+                if (!DetailsVisible) TogglePanel();
+                Details.ToggleReading();
+            }
+        }
         else if (e.Key == Key.Escape)
         {
-            EndDrag();
-            SelectNode(null);
+            if (_drag == null && DetailsVisible && Details.Reading) Details.ToggleReading();
+            else
+            {
+                EndDrag();
+                SelectNode(null);
+            }
         }
         else return;
         e.Handled = true;

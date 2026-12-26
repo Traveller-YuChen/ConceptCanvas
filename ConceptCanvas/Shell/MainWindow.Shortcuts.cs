@@ -76,7 +76,7 @@ public partial class MainWindow
         var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (key is Key.Delete or Key.Back && modifiers == ModifierKeys.None &&
             !Guide.IsVisible && !FolderPanel.IsKeyboardFocusWithin && e.OriginalSource is not TextBoxBase &&
-            CurrentPageHost.Content is CanvasPageView canvas)
+            CurrentPageHost.Content is CanvasPageView canvas && !canvas.Details.IsKeyboardFocusWithin)
         {
             e.Handled = canvas.TryDeleteSelection();
             return;
@@ -158,6 +158,8 @@ public partial class MainWindow
             e.Cancel = true;
             return;
         }
+        if (SessionReady.IsCompletedSuccessfully && !_viewModel.Navigation.IsChangingPages)
+            SaveSession();
     }
 
     private bool IsTabBackground(MouseButtonEventArgs e)

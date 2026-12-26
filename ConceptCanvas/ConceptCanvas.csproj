@@ -33,4 +33,10 @@
     <Folder Include="Resources\Images\" />
   </ItemGroup>
 
+    <ItemGroup>
+        <PackageReference Include="Markdig.Signed" Version="0.30.2" Condition="'$(MarkdigAssembly)' == ''" />
+        <Reference Include="Markdig.Signed" HintPath="$(MarkdigAssembly)" Condition="'$(MarkdigAssembly)' != ''" />
+        <None Update="Markdig.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
 </Project>

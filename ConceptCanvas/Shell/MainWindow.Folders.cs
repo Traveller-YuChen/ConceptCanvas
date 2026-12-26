@@ -85,7 +85,7 @@ public partial class MainWindow
     }
 
     // 只有最后一次选择的根目录可以替换当前列表。切换失败时保留旧目录。
-    internal async Task ReadFolderAsync(string path)
+    internal async Task ReadFolderAsync(string path, bool restoring = false)
     {
         int request = ++_request;
         try
@@ -105,6 +105,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (restoring) throw;
             if (request == _request) ShowOperationError("读取文件夹", ex);
         }
     }

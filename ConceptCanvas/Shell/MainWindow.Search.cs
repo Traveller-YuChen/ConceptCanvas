@@ -235,6 +235,7 @@ public partial class MainWindow
             }
             else if (hit.Line > 0 && CurrentPageHost.Content is TextPageView view)
             {
+                view.ShowSource();
                 var editor = view.Editor;
                 string content = editor.Text;
                 int start = 0;

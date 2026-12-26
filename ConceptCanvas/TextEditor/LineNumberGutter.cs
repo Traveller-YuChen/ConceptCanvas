@@ -32,10 +32,10 @@ public sealed class LineNumberGutter : FrameworkElement
     protected override void OnRender(DrawingContext drawing)
     {
         if (_editor is not { } editor || editor.DataContext is not ITextPageContent source ||
-            !editor.IsArrangeValid || ActualHeight <= 0) return;
+            !editor.IsVisible || !editor.IsArrangeValid || ActualHeight <= 0) return;
 
         int first = editor.GetFirstVisibleLineIndex();
-        int last = editor.GetLastVisibleLineIndex();
+        int last = Math.Min(editor.GetLastVisibleLineIndex(), editor.LineCount - 1);
         if (first < 0 || last < first) return;
 
         // Only draw logical line starts in the viewport. Wrapped continuations stay blank.

@@ -25,12 +25,54 @@ public partial class TextPageView : UserControl
         if (e.OldValue is INotifyPropertyChanged old) old.PropertyChanged -= SourceLoaded;
         _source = e.NewValue as ITextPageContent;
         if (e.NewValue is INotifyPropertyChanged current) current.PropertyChanged += SourceLoaded;
+        ShowSource();
+        UpdateMode();
         LoadText();
     }
 
     private void SourceLoaded(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TextPageController.FilePath)) UpdateMode();
         if (e.PropertyName == nameof(ITextPageContent.Content)) LoadText();
+    }
+
+    private void UpdateMode()
+    {
+        bool markdown = _source is TextPageController text &&
+            text.FilePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+        Mode.Visibility = markdown ? Visibility.Visible : Visibility.Collapsed;
+        if (!markdown) ShowSource();
+    }
+
+    internal void ShowSource()
+    {
+        if (Reader.Visibility != Visibility.Visible) return;
+        Reader.Visibility = Visibility.Collapsed;
+        Reader.Document = null;
+        SourcePane.Visibility = Position.Visibility = Visibility.Visible;
+        Mode.Content = "阅读";
+        SourcePane.UpdateLayout();
+        Editor.Focus();
+    }
+
+    private void SwitchMode(object sender, RoutedEventArgs e)
+    {
+        if (Mode.Visibility != Visibility.Visible) return;
+        if (Reader.Visibility == Visibility.Visible) { ShowSource(); return; }
+        try
+        {
+            Reader.Document = MarkdownReader.Render(Editor.Text, Editor.FontSize);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("无法生成阅读视图：" + ex.Message, "Markdown 阅读");
+            return;
+        }
+        SourcePane.Visibility = Visibility.Hidden;
+        Jump.Visibility = Position.Visibility = Visibility.Collapsed;
+        Mode.Content = "编辑";
+        Reader.Visibility = Visibility.Visible;
+        Reader.Focus();
     }
 
     private void LoadText()
@@ -80,6 +122,18 @@ public partial class TextPageView : UserControl
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.E && Mode.IsVisible)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) SwitchMode(this, e);
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Escape && Reader.IsVisible)
+        {
+            e.Handled = true;
+            ShowSource();
+            return;
+        }
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown)
         {
             if (Editor.IsKeyboardFocused)
@@ -121,6 +175,7 @@ public partial class TextPageView : UserControl
     {
         if (_source == null) return;
         var lines = _source.Lines;
+        ShowSource();
         Range.Text = $"跳转到行（1 – {lines.Count}）";
         Jump.Visibility = Visibility.Visible;
         LineInput.Text = (lines.LineAt(Editor.CaretIndex) + 1).ToString();
@@ -146,6 +201,8 @@ public partial class TextPageView : UserControl
     {
         if (_lastFontSize == Editor.FontSize) return;
         _lastFontSize = Editor.FontSize;
+        if (Reader.Document != null && Reader.Document.FontSize != _lastFontSize)
+            Reader.Document = MarkdownReader.Render(Editor.Text, _lastFontSize);
         Numbers.Refresh(_source?.Lines.Count ?? 1);
     }
 }

@@ -166,4 +166,9 @@
                        Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
         </Grid>
     </ControlTemplate>
+    <ControlTemplate x:Key="MarkdownScrollTemplate" TargetType="FlowDocumentScrollViewer">
+        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalContentAlignment="Stretch" CanContentScroll="True"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Template="{StaticResource VerticalScrollTemplate}"/>
+    </ControlTemplate>
 </ResourceDictionary>
