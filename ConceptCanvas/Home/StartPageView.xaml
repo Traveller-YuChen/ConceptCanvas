@@ -1,0 +1,83 @@
+<UserControl x:Class="ConceptCanvas.Home.StartPageView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource Brush.WorkspaceBackground}"
+             Foreground="{DynamicResource Brush.TextPrimary}">
+    <UserControl.Resources>
+        <Style x:Key="Action" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Background" Value="{DynamicResource Brush.TopBarBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.TabToggleBorder}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Frame" Background="{TemplateBinding Background}" CornerRadius="8"
+                                BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="16,0">
+                            <DockPanel VerticalAlignment="Center">
+                                <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding Tag}" FontFamily="Segoe UI" Opacity="0.85"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.84"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Brush.TextPrimary}"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.68"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <Grid Margin="32" MaxWidth="860" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*" MinWidth="248"/>
+                <ColumnDefinition Width="6*"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" MaxWidth="316" HorizontalAlignment="Stretch">
+                <TextBlock Text="ConceptCanvas" FontFamily="Segoe UI Semibold" FontSize="17" Foreground="{DynamicResource Brush.TabHighlight}"/>
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="Bold" FontSize="38" Margin="0,4,0,9"/>
+                <TextBlock Text="{Binding Description}" FontSize="15" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                <Button Command="ApplicationCommands.New" Tag="Ctrl + N" Style="{StaticResource Action}" Margin="0,32,0,12"
+                        Background="#007564" BorderBrush="#007564" Foreground="White" AutomationProperties.Name="新建页面">
+                    <TextBlock FontSize="14"><Run FontFamily="Segoe MDL2 Assets" Text="&#xE710;"/>　新建页面</TextBlock>
+                </Button>
+                <Button Command="ApplicationCommands.Open" Tag="Ctrl + O" Style="{StaticResource Action}" AutomationProperties.Name="打开本地文件">
+                    <TextBlock FontSize="14"><Run FontFamily="Segoe MDL2 Assets" Text="&#xE8E5;"/>　打开本地文件</TextBlock>
+                </Button>
+            </StackPanel>
+            <Viewbox Grid.Column="1" Margin="22,0,0,0" IsHitTestVisible="False" MaxHeight="390">
+                <Canvas Width="430" Height="360">
+                    <Canvas.Background>
+                        <DrawingBrush TileMode="Tile" ViewboxUnits="Absolute" Viewbox="-9,-9,20,20" ViewportUnits="Absolute" Viewport="0,0,20,20">
+                            <DrawingBrush.Drawing>
+                                <GeometryDrawing Brush="#6882A4A2" Geometry="M0,1 A1,1 0 1 1 2,1 A1,1 0 1 1 0,1"/>
+                            </DrawingBrush.Drawing>
+                        </DrawingBrush>
+                    </Canvas.Background>
+                    <Path Stroke="#57988E" StrokeThickness="2" Data="M62,97 C159,97 134,183 211,183 S254,67 348,67 M76,286 C159,286 139,183 211,183 S267,275 355,275"/>
+                    <Path Stroke="#88A6B0" StrokeThickness="2" StrokeDashArray="3 4" Data="M210,180 V58 M210,180 V312"/>
+                    <Ellipse Width="14" Height="14" Canvas.Left="203" Canvas.Top="51" Fill="#E89D53"/>
+                    <Ellipse Width="14" Height="14" Canvas.Left="203" Canvas.Top="304" Fill="#138775"/>
+                    <Rectangle Canvas.Left="26" Canvas.Top="63" Width="80" Height="66" RadiusX="15" RadiusY="15" Fill="#D4ECE6" Stroke="#70B5A5"/>
+                    <Path Stroke="#12695E" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M46,85 H85 M46,96 H85 M46,107 H69"/>
+                    <Ellipse Width="70" Height="70" Canvas.Left="309" Canvas.Top="32" Fill="#FDE9CE" Stroke="#D99547"/>
+                    <Path Fill="#C57929" Data="M344,46 Q345,66 365,67 Q345,68 344,88 Q343,68 323,67 Q343,66 344,46"/>
+                    <Path Fill="#DAE8FA" Stroke="#7D9CC6" Data="M78,240 L122,284 78,328 34,284 Z"/>
+                    <Ellipse Width="24" Height="24" Canvas.Left="66" Canvas.Top="272" Fill="#547EB6"/>
+                    <Rectangle Canvas.Left="308" Canvas.Top="239" Width="91" Height="72" RadiusX="14" RadiusY="14" Fill="#E7E3F9" Stroke="#9F94CD"/>
+                    <Path Fill="#8876C3" Data="M324,294 L343,266 357,282 368,269 385,294Z"/>
+                    <Ellipse Width="11" Height="11" Canvas.Left="361" Canvas.Top="253" Fill="#8876C3"/>
+                    <Rectangle Canvas.Left="154" Canvas.Top="130" Width="112" Height="112" Fill="#21004942" RadiusX="29" RadiusY="29"/>
+                    <Rectangle Canvas.Left="154" Canvas.Top="124" Width="112" Height="112" Fill="#007564" RadiusX="29" RadiusY="29"/>
+                    <Path Stroke="White" StrokeThickness="3" Data="M186,185 L224,156 M186,185 L231,201"/>
+                    <Ellipse Width="23" Height="23" Canvas.Left="175" Canvas.Top="173" Fill="White"/>
+                    <Ellipse Width="18" Height="18" Canvas.Left="215" Canvas.Top="147" Fill="#A8EAD9"/>
+                    <Ellipse Width="18" Height="18" Canvas.Left="222" Canvas.Top="192" Fill="#FFDA9E"/>
+                </Canvas>
+            </Viewbox>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

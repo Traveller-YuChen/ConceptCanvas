@@ -1,0 +1,185 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace ConceptCanvas.Shell;
+
+public partial class InteractionGuide : UserControl
+{
+    private sealed record Entry(string Group, string Action, string Gesture, string Heading = "")
+    {
+        public Visibility HeadingVisibility => Heading.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static readonly Entry[] Actions =
+    {
+        new("常用操作", "新建标签，默认选择文本", "Ctrl+T 或 Ctrl+N"),
+        new("常用操作", "打开画布或文本文件", "Ctrl+O"),
+        new("常用操作", "保存当前画布或文本", "Ctrl+S"),
+        new("常用操作", "返回主页", "Alt+Home 或 文件 → 返回主页"),
+        new("常用操作", "打开或收起操作说明", "点击顶栏问号"),
+        new("常用操作", "移动操作说明面板", "拖动面板标题栏"),
+
+        new("资料目录", "打开或切换本地文件夹，保留已开的标签与修改", "Ctrl+Shift+O 或 文件 → 打开文件夹"),
+        new("资料目录", "搜索文件名、节点、正文、关系和文本，优先读取已打开的内容", "Ctrl+Shift+F 聚焦搜索框，输入关键词按 Enter"),
+        new("资料目录", "定位结果，返回目录", "单击结果或 ↓ 后按 Enter，在搜索框或列表按 Esc 清空"),
+        new("资料目录", "收起或显示左侧目录", "Ctrl+B"),
+        new("资料目录", "新建文本、画布或文件夹", "目录上方按钮或右键；Enter 创建，Esc 取消"),
+            new("资料目录", "文本默认 .md，也可输入 .txt", "确认后立即创建并打开文件"),
+            new("资料目录", "展开子目录，打开画布、TXT、MD 或 LOG", "双击或选中后按 Enter"),
+        new("资料目录", "同一路径切回原标签，同名不同路径各自打开", "双击文件"),
+        new("资料目录", "重新读取目录并收起子目录", "点击目录标题旁的刷新按钮"),
+
+        new("新建与保存", "选择页面类型，预览项尚未完整实现", "新建窗口左侧列表"),
+        new("新建与保存", "分别填写文件名和扩展名", "新建文本右侧输入框"),
+        new("新建与保存", "创建页面或取消", "Enter 或 Esc"),
+        new("新建与保存", "取消新建", "点击新建窗口外部"),
+        new("新建与保存", "新建测试预览页", "Shift+双击标签栏空白处"),
+        new("新建与保存", "查看保存状态和目标路径", "底栏悬停文件名或保存状态"),
+        new("新建与保存", "关闭标签或退出时逐页确认未保存的修改", "保存、放弃更改并关闭或取消"),
+        new("新建与保存", "画布首次保存选择位置，新建文本保存到默认目录", "Ctrl+S"),
+        new("新建与保存", "保存画布副本并切换到副本", "文件 → 画布另存为"),
+
+        new("标签切换", "关闭当前标签", "Ctrl+W"),
+        new("标签切换", "循环切换到下一个标签", "Ctrl+Tab"),
+        new("标签切换", "循环切换到上一个标签", "Ctrl+Shift+Tab"),
+        new("标签切换", "选中标签", "左击标签"),
+        new("标签切换", "关闭指定标签", "中键单击或点击 ×"),
+        new("标签切换", "关闭后优先选中右侧标签，没有时选左侧", "关闭当前标签"),
+        new("标签切换", "关闭所有标签后，工作区留空", "Ctrl+N 新建或 Ctrl+O 打开"),
+        new("标签切换", "浏览未显示的标签行", "在标签栏滚动滚轮"),
+        new("标签切换", "切换相邻标签，到边界停止", "标签栏内 Ctrl+滚轮"),
+
+        new("标签管理", "切换单行与多行显示", "Ctrl+Shift+M"),
+        new("标签管理", "新建标签", "双击标签栏空白处"),
+        new("标签管理", "打开新建和布局菜单", "右击标签栏空白处"),
+        new("标签管理", "固定到前方或取消固定", "点击标签上的图钉"),
+        new("标签管理", "在固定区或普通区内排序", "拖动标签"),
+        new("标签管理", "拖动时滚动标签行", "拖至标签栏上沿或下沿"),
+        new("标签管理", "查看标签信息和文件路径", "悬停在标签上"),
+        new("标签管理", "复制文件路径（有路径时可用）", "悬停标签 → Copy Path"),
+
+        new("画布视角", "以指针为中心缩放", "滚轮"),
+        new("画布视角", "以画布中心缩放，点击百分比恢复 100%", "底栏 − / +"),
+        new("画布视角", "将节点居中显示，最低缩放 25%", "显示 → 显示全部节点"),
+        new("画布视角", "平移画布", "按住中键拖动"),
+
+        new("概念节点", "新建概念节点", "双击空白处"),
+        new("概念节点", "选中或移动节点", "单击或拖动节点"),
+        new("概念节点", "编辑标题", "双击节点"),
+        new("概念节点", "确认或取消编辑", "Enter 或 Esc"),
+        new("概念节点", "框选节点中心和关系标签中心", "空白处按住左键拖动"),
+        new("概念节点", "删除高亮对象及节点关联线", "底栏「删除所选」或 Delete / 退格"),
+        new("概念节点", "取消选择", "单击空白处或 Esc"),
+
+        new("关系连线", "从一个节点连线到另一个节点", "Shift + 左键拖动"),
+        new("关系连线", "选预设或输入关系，确认或取消", "Enter 或 Esc"),
+        new("关系连线", "选中关系", "单击连线或标签"),
+        new("关系连线", "编辑关系", "双击连线"),
+        new("关系连线", "删除关系，保留两端节点", "选中连线后按 Delete"),
+
+        new("节点正文", "查看设定，点击右栏直接编辑", "单击一个节点"),
+        new("节点正文", "调整正文栏宽度", "拖动左侧分隔线"),
+        new("节点正文", "收起或展开正文栏", "画布底栏右侧按钮"),
+        new("节点正文", "结束正文编辑，焦点回到画布", "Esc"),
+
+        new("文本编辑", "跳转到指定行，自动折行不计入行号", "Ctrl+G 或点击底部行号"),
+        new("文本编辑", "确认跳转或取消", "Enter 或 Esc"),
+        new("文本编辑", "向上或向下翻页", "PgUp / PgDn"),
+        new("文本编辑", "选中全文", "Ctrl+A"),
+        new("文本编辑", "撤销或重做", "Ctrl+Z 或 Ctrl+Y"),
+        new("文本编辑", "逐级调整字号（10 至 40）", "正文内 Ctrl+滚轮"),
+        new("文本编辑", "选择字号或恢复默认字号 16", "顶栏显示 → 字号"),
+
+        new("设置与窗口", "调整多行上限、标签宽高和间距", "顶栏齿轮 → 标签栏设置"),
+        new("设置与窗口", "取消说明面板并返回工作区", "点击面板外部"),
+        new("设置与窗口", "关闭设置或操作说明", "Esc"),
+        new("设置与窗口", "移动窗口或切换最大化", "拖动或双击顶栏空白处"),
+        new("设置与窗口", "调整文本左右和上下留白", "设置 → 文本布局"),
+        new("设置与窗口", "切换操作分类", "点击左侧分类"),
+        new("设置与窗口", "跨分类查找操作或快捷键", "顶部搜索框"),
+    };
+
+    public event RoutedEventHandler? Dismissed;
+    private string _category = Actions[0].Group;
+    private double _categoryOffset;
+    private bool _searching;
+
+    public InteractionGuide()
+    {
+        InitializeComponent();
+        Categories.ItemsSource = Actions.Select(item => item.Group).Distinct().ToArray();
+        Categories.SelectedIndex = 0;
+    }
+
+    public void StartSearch()
+    {
+        Search.Clear();
+        Search.Focus();
+    }
+
+    private void Dismiss(object sender, RoutedEventArgs e) => Dismissed?.Invoke(this, e);
+
+    private void ClearSearch(object sender, RoutedEventArgs e) => StartSearch();
+
+    private void CategoryChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Categories.SelectedItem is not string category) return;
+        if (category != _category) _categoryOffset = 0;
+        _category = category;
+        if (_searching) Search.Clear();
+        else ShowCategory();
+    }
+
+    private void ShowCategory()
+    {
+        ShowEntries(_category, Actions.Where(entry => entry.Group == _category).ToList());
+        ListScroll.ScrollToVerticalOffset(_categoryOffset);
+    }
+
+    private void ShowEntries(string title, List<Entry> entries)
+    {
+        SectionTitle.Text = title;
+        ResultCount.Text = $"{entries.Count} 项";
+        Empty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Entries.ItemsSource = entries;
+    }
+
+    private static string Normalize(string text) => text.Replace(" ", "").ToLowerInvariant();
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        string query = Normalize(Search.Text.Trim());
+        Hint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.Visibility = Search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (query.Length == 0)
+        {
+            if (!_searching) return;
+            _searching = false;
+            if (Categories.SelectedItem is null) Categories.SelectedItem = _category;
+            else ShowCategory();
+            return;
+        }
+
+        if (!_searching)
+        {
+            _categoryOffset = ListScroll.VerticalOffset;
+            _searching = true;
+            Categories.SelectedIndex = -1;
+        }
+
+        // Prefer exact shortcuts, so Ctrl+S does not bring up Ctrl+Shift+Tab.
+        bool MatchesKey(Entry entry) => entry.Gesture.Split(" 或 ").Any(key => Normalize(key) == query);
+        bool exact = query.Contains('+') && Actions.Any(MatchesKey);
+        var results = new List<Entry>();
+        string previous = "";
+        foreach (var entry in Actions)
+        {
+            var searchable = Normalize(entry.Group + entry.Action + entry.Gesture);
+            if (exact ? !MatchesKey(entry) : !searchable.Contains(query)) continue;
+            results.Add(entry with { Heading = previous == entry.Group ? "" : entry.Group });
+            previous = entry.Group;
+        }
+        ShowEntries("搜索结果", results);
+        ListScroll.ScrollToTop();
+    }
+}

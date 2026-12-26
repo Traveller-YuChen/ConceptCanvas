@@ -1,0 +1,58 @@
+<UserControl x:Class="ConceptCanvas.CanvasEditor.NodeDetails"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource Brush.TextPrimary}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="FocusVisible"/>
+    </UserControl.Resources>
+    <Border Background="{DynamicResource Brush.RightPanelBackground}" BorderThickness="1,0,0,0"
+            BorderBrush="{DynamicResource Brush.TabStripBorder}" Padding="18,16,12,12">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,0,5,12">
+                <TextBlock x:Name="LengthLabel" DockPanel.Dock="Right" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextSecondary}"/>
+                <TextBlock Text="节点正文" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TabHighlight}"/>
+            </DockPanel>
+            <TextBlock x:Name="NoSelection" Grid.Row="1" Text="单击一个节点，查看或编辑设定。"
+                       VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap"
+                       TextAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}"/>
+            <Grid x:Name="ContentArea" Grid.Row="1" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                </Grid.RowDefinitions>
+                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.TabStripBorder}"
+                        Padding="0,0,0,12" Margin="0,0,5,0">
+                    <TextBlock x:Name="TitleLabel" FontSize="19" FontWeight="SemiBold" MaxHeight="82"
+                               TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                </Border>
+                <Grid Grid.Row="1" Margin="0,12,0,10">
+                    <TextBox x:Name="BodyEditor" AutomationProperties.Name="节点正文" AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                             TextWrapping="Wrap" Background="Transparent" Padding="0,0,8,0"
+                             FontSize="15" Foreground="{DynamicResource Brush.TextPrimary}"
+                             CaretBrush="{DynamicResource Brush.TabHighlight}"
+                             TextChanged="BodyEdited" PreviewKeyDown="EditorKey">
+                        <TextBox.Template>
+                            <ControlTemplate TargetType="TextBox">
+                                <ScrollViewer x:Name="PART_ContentHost" Background="{TemplateBinding Background}"
+                                              Focusable="False" Padding="{TemplateBinding Padding}"
+                                              Template="{StaticResource VerticalScrollTemplate}"/>
+                            </ControlTemplate>
+                        </TextBox.Template>
+                    </TextBox>
+                    <TextBlock x:Name="Placeholder" Text="在这里写下设定…" FontSize="15"
+                               Foreground="{DynamicResource Brush.TextSecondary}" IsHitTestVisible="False"/>
+                </Grid>
+            </Grid>
+            <TextBlock Grid.Row="2" Visibility="{Binding IsKeyboardFocusWithin, ElementName=BodyEditor, Converter={StaticResource FocusVisible}, FallbackValue=Collapsed}" Text="按 Esc 返回画布" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextSecondary}" FontSize="12"/>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,67 @@
+<Window x:Class="ConceptCanvas.Dialogs.NewTabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:ConceptCanvas.Dialogs"
+        Title="新建页面"
+        Width="554"
+        Height="354"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="False"
+        Focusable="True"
+        WindowStartupLocation="Manual">
+    <Border BorderThickness="1" CornerRadius="12" Background="{DynamicResource Brush.TopBarBackground}"
+            BorderBrush="{DynamicResource Brush.TabToggleBorder}" Padding="18,14,18,16" TextElement.Foreground="{DynamicResource Brush.TextPrimary}">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="4,0,0,14">
+                <Button DockPanel.Dock="Right" Content="✕" Click="CancelCreate" Width="30" Height="30"
+                        Style="{StaticResource PanelAction}" Padding="0" AutomationProperties.Name="关闭"/>
+                <TextBlock Text="新建页面" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ListBox x:Name="TypeListBox" DockPanel.Dock="Left" Width="156" Background="Transparent"
+                     AutomationProperties.Name="页面类型" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     SelectionChanged="TypeListBox_SelectionChanged">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource PanelChoice}">
+                        <Setter Property="Padding" Value="10,9"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Preview}" Value="True">
+                                <Setter Property="Padding" Value="10,6"/>
+                                <Setter Property="FontSize" Value="12"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding PreviewStart}" Value="True">
+                                <Setter Property="Margin" Value="0,18,0,1"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Definition.IconGlyph}" FontFamily="Segoe MDL2 Assets" Width="25" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding Name}"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Border Width="1" Background="{DynamicResource Brush.TabStripBorder}" DockPanel.Dock="Left" Margin="16,0,20,0"/>
+            <DockPanel Margin="0,4,4,2">
+                <DockPanel DockPanel.Dock="Bottom">
+                    <Button x:Name="CreateAction" DockPanel.Dock="Right" Style="{StaticResource PrimaryAction}" Content="创建"
+                            Height="36" MinWidth="94" Click="CreateButton_Click"/>
+                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" Text="Enter 确认   ·   Esc 取消"/>
+                </DockPanel>
+                <StackPanel>
+                    <TextBlock x:Name="PageHeading" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TypeSettingHint" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,22"
+                               Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBlock x:Name="NameLabel" Text="名称" Margin="0,0,0,8" FontWeight="SemiBold"/>
+                    <controls:NewPageNameInput x:Name="NameInput"/>
+                </StackPanel>
+            </DockPanel>
+        </DockPanel>
+    </Border>
+</Window>
