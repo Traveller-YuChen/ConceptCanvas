@@ -179,6 +179,34 @@ internal static class CanvasChecks
         Wait(vm.OpenLocalFileAsync(chart));
         Require(vm.TabManager.Tabs.Count == count + 3 && vm.CurrentPage is CanvasPageView, "画布未复用");
         w.UpdateLayout();
+        void Blocked(Action change)
+        {
+            try { change(); }
+            catch (IOException) { return; }
+            throw new Exception("未拦截冲突操作");
+        }
+        Blocked(() => w.ChangeEntry(first, false, b, "白塔.md", "移动"));
+        Blocked(() => w.ChangeEntry(a, true, root, "人物", "删除"));
+        Blocked(() => w.CheckTarget(a, true, a, "循环"));
+        Require(text.FilePath == first && File.ReadAllText(second) == "商会", "冲突后路径或内容变化");
+        string moved = Path.Combine(root, "新人物");
+        w.ChangeEntry(a, true, root, "新人物", "移动");
+        Require(text.FilePath == Path.Combine(moved, "白塔.md") && text.Content == "灯塔旧址", "后台页未同步");
+        w.ChangeEntry(moved, true, root, "人物", "移动");
+        w.ChangeEntry(chart, false, a, "新图.ccanvas", "移动");
+        string chartCopy = Path.Combine(a, "新图.ccanvas");
+        Require(vm.FindCanvas(chartCopy)?.Title == "新图" && vm.FindCanvas(chart) == null, "画布未同步");
+        w.ChangeEntry(chartCopy, false, root, Path.GetFileName(chart), "移动");
+        string clone = w.CheckTarget(a, true, b, "副本");
+        MainWindow.CopyEntry(a, clone, true);
+        Require(File.ReadAllText(Path.Combine(clone, "白塔.md")) == "灯塔", "复制版本错误");
+        w.ChangeEntry(clone, true, root, "副本", "删除");
+        string recycled = Path.Combine(root, ".概念画布回收站", "副本");
+        w.ChangeEntry(recycled, true, b, "副本", "移动");
+        Require(File.Exists(Path.Combine(clone, "白塔.md")), "恢复失败");
+        Directory.Delete(clone, true);
+        Directory.Delete(Path.GetDirectoryName(recycled)!);
+        Console.WriteLine("PASS  文件冲突、后台文本、画布移动、复制与恢复");
         void Snapshot(string output)
         {
             var visual = (FrameworkElement)w.Content;
@@ -275,6 +303,18 @@ internal static class CanvasChecks
         var sub = (TreeViewItem)tree.Items[0];
         string archive = Path.Combine(b, "档案");
         Require(Equals(sub.ToolTip, archive) && Directory.Exists(archive) && sub.IsSelected, "新目录位置错误");
+        typeof(MainWindow).GetField("_menuTarget", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!.SetValue(w, sub);
+        var renameItem = rootMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "重命名"));
+        renameItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Tick();
+        create = ((StackPanel)((TreeViewItem)tree.Items[0]).Header).Children.OfType<TextBox>().Single();
+        Require(create.Text == "档案", "重命名未带入当前目录名");
+        TypeName(create, "新档案");
+        archive = Path.Combine(b, "新档案");
+        for (int i = 0; i < 100 && !tree.Items.OfType<TreeViewItem>().Any(t => Equals(t.ToolTip, archive)); i++) Tick();
+        sub = tree.Items.OfType<TreeViewItem>().Single(t => Equals(t.ToolTip, archive));
+        Require(Directory.Exists(archive) && !Directory.Exists(Path.Combine(b, "档案")), "行内重命名失败");
         create = Start(w.AddNote, sub);
         Require(create.Text.EndsWith(".md") && sub.IsExpanded, "子目录新建缺少默认扩展名");
         Require(sub.Items.Count == 1 && create.ActualWidth > 70, "空目录占位或输入框异常");
@@ -420,10 +460,13 @@ internal static class CanvasChecks
         Tick();
         Require(!vm.TabManager.Tabs.Contains(other) && File.ReadAllText(second) == "商会", "放弃更改失败");
         Wait(vm.OpenLocalFileAsync(first));
+        w.ChangeEntry(first, false, b, "新址.md", "移动");
+        string changed = Path.Combine(b, "新址.md");
+        Require(text.FilePath == changed && tab.Title == "新址.md", "重命名未同步");
         ((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.AppendText("重建");
         Respond(dialog => Click(dialog.SaveButton));
         w.Close();
-        Require(!w.IsVisible && File.ReadAllText(first) == "灯塔旧址重建", "保存后未正常退出");
+        Require(!w.IsVisible && !File.Exists(first) && File.ReadAllText(changed) == "灯塔旧址重建", "保存后未正常退出");
         Console.WriteLine("PASS 17/17  同名文件分别保存、取消、放弃及保存退出");
     }
 

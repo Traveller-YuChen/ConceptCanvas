@@ -68,6 +68,7 @@ public partial class MainWindow
             foreach (var entry in entries)
             {
                 token.ThrowIfCancellationRequested();
+                if (entry.IsFolder && folder == root && Path.GetFileName(entry.Path).Equals(BinName, StringComparison.OrdinalIgnoreCase)) continue;
                 if (entry.IsFolder) { folders.Enqueue(entry.Path); continue; }
                 string path = entry.Path;
                 string relative = Path.GetRelativePath(root, path);

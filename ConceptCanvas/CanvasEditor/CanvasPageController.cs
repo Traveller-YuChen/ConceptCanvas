@@ -35,6 +35,12 @@ public sealed class CanvasPageController : PageControllerBase
         CameraState = (data.X, data.Y, data.Zoom);
     }
 
+    internal void Relocate(string path)
+    {
+        State.Path = path;
+        NotifyPropertyChanged(nameof(FilePath));
+    }
+
     public void SaveTo(string path)
     {
         var (x, y, zoom) = CameraState;

@@ -91,6 +91,13 @@ namespace ConceptCanvas.TextEditor
             return Task.CompletedTask;
         }
 
+        internal void Relocate(string path)
+        {
+            State.Path = _targetPath = path;
+            FilePath = path;
+            Title = Path.GetFileName(path);
+        }
+
         internal void Save()
         {
             if (string.IsNullOrWhiteSpace(_hiddenWorkPath) || string.IsNullOrWhiteSpace(_targetPath))

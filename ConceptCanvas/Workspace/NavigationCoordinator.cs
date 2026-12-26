@@ -10,6 +10,8 @@ namespace ConceptCanvas.Workspace
         public IPageManager PageManager { get; }
         private readonly SemaphoreSlim _mutationGate = new(1, 1);
 
+        internal bool IsChangingPages => _mutationGate.CurrentCount == 0;
+
         public NavigationCoordinator(TabManager tabManager, IPageManager pageManager)
         {
             TabManager = tabManager ?? throw new ArgumentNullException(nameof(tabManager));

@@ -184,6 +184,11 @@
                                     <MenuItem Header="新建文本" Tag="文本" Click="CreateFromMenu"/>
                                     <MenuItem Header="新建画布" Tag="画布" Click="CreateFromMenu"/>
                                     <MenuItem Header="新建文件夹" Tag="文件夹" Click="CreateFromMenu"/>
+                                    <Separator/>
+                                    <MenuItem Header="重命名" Click="RenameItem"/>
+                                    <MenuItem Header="移动到…" Tag="移动" Click="ManageItem"/>
+                                    <MenuItem Header="复制到…（磁盘版本）" Tag="复制" Click="ManageItem"/>
+                                    <MenuItem Header="移入资料回收站" Tag="删除" Click="ManageItem"/>
                                 </ContextMenu>
                             </TreeView.ContextMenu>
                             <TreeView.Resources>
