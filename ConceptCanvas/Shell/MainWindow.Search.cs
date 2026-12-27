@@ -11,17 +11,18 @@ namespace ConceptCanvas.Shell;
 public partial class MainWindow
 {
     internal record Hit(string Path, string Location, string Preview, string Query,
-        Guid? Node = null, Guid? To = null, int Line = 0, string? Label = null);
+        Guid? Node = null, Guid? To = null, int Line = 0, string? Label = null,
+        ElementType FromType = ElementType.Concept, ElementType ToType = ElementType.Concept);
     private record Note(Guid Id, string Name, string Body);
-    private record Link(Guid From, Guid To, string Label, string Caption);
+    private record Link(ElementKey From, ElementKey To, string Label, string Caption);
     private record Source(string? Text, Note[] Nodes, Link[] Links);
     private CancellationTokenSource? _search;
     private const int ResultLimit = 200;
 
     private static Source Capture(IEnumerable<CanvasBlockItem> nodes, IEnumerable<CanvasEdge> edges) =>
         new(null, nodes.Select(n => new Note(n.Id, n.Name, n.Body)).ToArray(),
-            edges.Select(e => new Link(e.From.Id, e.To.Id, e.Label,
-                $"{e.From.Name} → {e.To.Name}")).ToArray());
+            edges.Select(e => new Link(e.From.Key, e.To.Key, e.Label,
+                $"{e.From.Caption} → {e.To.Caption}")).ToArray());
 
     // 仅在界面线程读取正在编辑的内容。后台检索不访问控件，也不写入草稿。
     private Dictionary<string, Source> OpenSources(string root)
@@ -99,7 +100,8 @@ public partial class MainWindow
                             token.ThrowIfCancellationRequested();
                             if (link.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
                                 hits.Add(new(path, "关系 · " + relative, link.Label + "  " + link.Caption,
-                                    query, link.From, link.To, Label: link.Label));
+                                    query, link.From.Id, link.To.Id, Label: link.Label,
+                                    FromType: link.From.Type, ToType: link.To.Type));
                             if (hits.Count >= ResultLimit) return (hits, skipped);
                         }
                     }
@@ -231,7 +233,7 @@ public partial class MainWindow
             CurrentPageHost.UpdateLayout();
             if (hit.Node is Guid id && CurrentPageHost.Content is CanvasPageView canvas)
             {
-                if (canvas.Locate(id, hit.To, hit.Label, hit.Query)) return;
+                if (canvas.Locate(id, hit.To, hit.Label, hit.Query, hit.FromType, hit.ToType)) return;
             }
             else if (hit.Line > 0 && CurrentPageHost.Content is TextPageView view)
             {

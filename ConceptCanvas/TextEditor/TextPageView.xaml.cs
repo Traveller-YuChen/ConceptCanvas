@@ -14,6 +14,8 @@ public partial class TextPageView : UserControl
     {
         InitializeComponent();
         Numbers.Attach(Editor);
+        TextScrolling.Attach(Editor, () => Editor.FontSize);
+        TextScrolling.Attach(Reader, () => Editor.FontSize);
         Editor.LayoutUpdated += RefreshGutterAfterLayout;
         DataContextChanged += SourceChanged;
         Editor.GotKeyboardFocus += (_, _) => Jump.Visibility = Visibility.Collapsed;
@@ -61,7 +63,7 @@ public partial class TextPageView : UserControl
         if (Reader.Visibility == Visibility.Visible) { ShowSource(); return; }
         try
         {
-            Reader.Document = MarkdownReader.Render(Editor.Text, Editor.FontSize);
+            RenderMarkdown();
         }
         catch (Exception ex)
         {
@@ -73,6 +75,14 @@ public partial class TextPageView : UserControl
         Mode.Content = "编辑";
         Reader.Visibility = Visibility.Visible;
         Reader.Focus();
+    }
+
+    private void RenderMarkdown()
+    {
+        var doc = MarkdownReader.Render(Editor.Text, Editor.FontSize);
+        System.Windows.Data.BindingOperations.SetBinding(doc, System.Windows.Documents.FlowDocument.PagePaddingProperty,
+            new System.Windows.Data.Binding(nameof(TextDisplaySettings.TextPadding)) { Source = TextDisplaySettings.Current });
+        Reader.Document = doc;
     }
 
     private void LoadText()
@@ -202,7 +212,7 @@ public partial class TextPageView : UserControl
         if (_lastFontSize == Editor.FontSize) return;
         _lastFontSize = Editor.FontSize;
         if (Reader.Document != null && Reader.Document.FontSize != _lastFontSize)
-            Reader.Document = MarkdownReader.Render(Editor.Text, _lastFontSize);
+            RenderMarkdown();
         Numbers.Refresh(_source?.Lines.Count ?? 1);
     }
 }

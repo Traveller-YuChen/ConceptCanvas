@@ -116,7 +116,8 @@ namespace ConceptCanvas.Shell
                     return true;
                 }
 
-                // Ctrl + wheel over non-text page: intentionally no-op.
+                if (CurrentPageHost.Content is CanvasEditor.CanvasPageView canvas)
+                    canvas.HandleImageWheel(source, e.Delta);
                 return true;
             }
 

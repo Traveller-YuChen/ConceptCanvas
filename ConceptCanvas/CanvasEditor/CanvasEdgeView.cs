@@ -21,10 +21,10 @@ internal sealed class CanvasEdgeView : Canvas
 
     public Point LabelCenter { get; private set; }
     public CanvasEdge Edge { get; }
-    public Border From { get; }
-    public Border To { get; }
+    public CanvasElementView From { get; }
+    public CanvasElementView To { get; }
 
-    public CanvasEdgeView(CanvasEdge edge, Border from, Border to)
+    public CanvasEdgeView(CanvasEdge edge, CanvasElementView from, CanvasElementView to)
     {
         Edge = edge;
         From = from;
@@ -51,12 +51,9 @@ internal sealed class CanvasEdgeView : Canvas
         SetZIndex(this, selected ? 1 : 0);
     }
 
-    private static Point Center(Border card) => new(GetLeft(card) + card.ActualWidth / 2,
-        GetTop(card) + card.ActualHeight / 2);
-
-    private static Point Boundary(Border card, Point toward)
+    private static Point Boundary(CanvasElementView card, Point toward)
     {
-        var center = Center(card);
+        var center = card.Center;
         var d = toward - center;
         double ratio = Math.Max(Math.Abs(d.X) / (card.ActualWidth / 2 + 3),
                                 Math.Abs(d.Y) / (card.ActualHeight / 2 + 3));
@@ -65,8 +62,8 @@ internal sealed class CanvasEdgeView : Canvas
 
     public void Draw(double offset)
     {
-        var a = Center(From);
-        var b = Center(To);
+        var a = From.Center;
+        var b = To.Center;
         var direction = b - a;
         Visibility = direction.Length < 1 ? Visibility.Collapsed : Visibility.Visible;
         if (Visibility == Visibility.Collapsed) return;

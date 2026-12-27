@@ -1,54 +1,111 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ConceptCanvas.CanvasEditor;
 
 internal static class CanvasFile
 {
     public const string Extension = ".ccanvas";
-    private sealed record Node(Guid Id, string Name, string Body, double X, double Y);
-    private sealed record Link(Guid From, Guid To, string Label);
-    private sealed record Document(int Version, Node[] Nodes, Link[] Edges, double CenterX, double CenterY, double Zoom);
+    internal sealed record Snapshot(Guid CanvasId, CanvasElement[] Elements, List<CanvasEdge> Edges,
+        double X, double Y, double Zoom)
+    {
+        public IReadOnlyList<CanvasBlockItem> Nodes => Elements.OfType<CanvasBlockItem>().ToArray();
+    }
 
-    public static (List<CanvasBlockItem> Nodes, List<CanvasEdge> Edges, double X, double Y, double Zoom) Read(string path)
+    private sealed record LegacyLink(Guid From, Guid To, string Label);
+    private sealed record LegacyDocument(CanvasBlockItem[] Nodes, LegacyLink[] Edges,
+        double CenterX, double CenterY, double Zoom);
+    private sealed record Link(ElementKey From, ElementKey To, string Label);
+    private sealed record Document(int Version, Guid CanvasId, CanvasElement[] Elements, Link[] Edges,
+        double CenterX, double CenterY, double Zoom);
+
+    public static Snapshot Read(string path)
     {
         using var stream = File.OpenRead(path);
-        Document? doc;
-        try { doc = JsonSerializer.Deserialize<Document>(stream); }
-        catch (JsonException ex) { throw new InvalidDataException("画布文件损坏或格式不正确。", ex); }
-        if (doc == null || doc.Version != 1) throw new InvalidDataException("无法识别此画布版本。");
-        if (doc.Nodes == null || doc.Edges == null || !ValidPoint(doc.CenterX, doc.CenterY) ||
-            doc.Zoom is < 0.25 or > 4) throw new InvalidDataException("画布数据或视角无效。");
-
-        var nodes = new Dictionary<Guid, CanvasBlockItem>();
-        foreach (var item in doc.Nodes)
+        try
         {
-            if (item == null || item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Name) ||
-                item.Body == null || !ValidPoint(item.X, item.Y) || nodes.ContainsKey(item.Id))
-                throw new InvalidDataException("节点数据无效或标识重复。");
-            nodes.Add(item.Id, new CanvasBlockItem
+            using var json = JsonDocument.Parse(stream);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Version", out var version) ||
+                version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number))
+                throw new InvalidDataException("缺少画布版本。");
+            var doc = number switch
             {
-                Id = item.Id, Name = item.Name, Body = item.Body, X = item.X, Y = item.Y
-            });
+                1 => Upgrade(root.Deserialize<LegacyDocument>()!),
+                2 => root.Deserialize<Document>()!,
+                _ => throw new InvalidDataException("无法识别此画布版本。")
+            };
+            return Resolve(doc);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            throw new InvalidDataException("画布文件损坏或元素类型无法识别。", ex);
+        }
+    }
+
+    // Legacy endpoints always refer to concepts. Reading never rewrites the source file.
+    private static Document Upgrade(LegacyDocument old)
+    {
+        if (old.Nodes == null || old.Edges == null || old.Edges.Any(e => e == null))
+            throw new InvalidDataException("旧画布缺少节点或关系。");
+        var links = old.Edges.Select(e => new Link(new(ElementType.Concept, e.From),
+            new(ElementType.Concept, e.To), e.Label)).ToArray();
+        return new Document(2, Guid.NewGuid(), old.Nodes, links, old.CenterX, old.CenterY, old.Zoom);
+    }
+
+    // Preserve legacy and unrecognized files byte-for-byte. A v2 copy gets its own identity.
+    internal static void Copy(string source, string destination)
+    {
+        JsonObject? doc = null;
+        try
+        {
+            using var input = File.OpenRead(source);
+            doc = JsonNode.Parse(input) as JsonObject;
+        }
+        catch (JsonException) { }
+        if (doc?["Version"] is not JsonValue version ||
+            !version.TryGetValue<int>(out int number) || number != 2 || doc["CanvasId"] == null)
+        {
+            File.Copy(source, destination);
+            return;
+        }
+        doc["CanvasId"] = Guid.NewGuid();
+        using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        JsonSerializer.Serialize(output, doc);
+    }
+
+    private static Snapshot Resolve(Document doc)
+    {
+        if (doc.Version != 2 || doc.CanvasId == Guid.Empty || doc.Elements == null || doc.Edges == null ||
+            !double.IsFinite(doc.CenterX) || !double.IsFinite(doc.CenterY) ||
+            !double.IsFinite(doc.Zoom) || doc.Zoom is < 0.25 or > 4)
+            throw new InvalidDataException("画布数据或视角无效。");
+
+        var index = new Dictionary<ElementKey, CanvasElement>();
+        foreach (var item in doc.Elements)
+        {
+            if (item == null || !index.TryAdd(item.Key, item))
+                throw new InvalidDataException("画布元素缺失或同类型标识重复。");
+            item.Validate();
         }
         var edges = new List<CanvasEdge>();
         foreach (var link in doc.Edges)
         {
             if (link == null || link.From == link.To || string.IsNullOrWhiteSpace(link.Label) ||
-                !nodes.TryGetValue(link.From, out var from) || !nodes.TryGetValue(link.To, out var to))
-                throw new InvalidDataException("关系无效或引用了不存在的节点。");
+                !index.TryGetValue(link.From, out var from) || !index.TryGetValue(link.To, out var to))
+                throw new InvalidDataException("关系无效或引用了不存在的元素。");
             edges.Add(new CanvasEdge(from, to, link.Label));
         }
-        return (nodes.Values.ToList(), edges, doc.CenterX, doc.CenterY, doc.Zoom);
+        return new Snapshot(doc.CanvasId, doc.Elements, edges, doc.CenterX, doc.CenterY, doc.Zoom);
     }
 
-    private static bool ValidPoint(double x, double y) => double.IsFinite(x) && double.IsFinite(y);
-
-    public static void Write(string path, IReadOnlyList<CanvasBlockItem> nodes, IReadOnlyList<CanvasEdge> edges,
-                             double x, double y, double zoom, bool overwrite = true)
+    public static void Write(string path, IReadOnlyList<CanvasElement> elements, IReadOnlyList<CanvasEdge> edges,
+                             double x, double y, double zoom, bool overwrite = true, Guid? canvasId = null)
     {
-        var doc = new Document(1, nodes.Select(n => new Node(n.Id, n.Name, n.Body, n.X, n.Y)).ToArray(),
-            edges.Select(e => new Link(e.From.Id, e.To.Id, e.Label)).ToArray(), x, y, Math.Clamp(zoom, 0.25, 4));
+        var doc = new Document(2, canvasId ?? Guid.NewGuid(), elements.ToArray(),
+            edges.Select(e => new Link(e.From.Key, e.To.Key, e.Label)).ToArray(), x, y, Math.Clamp(zoom, 0.25, 4));
+        Resolve(doc);
         string temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetRandomFileName());
         var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try

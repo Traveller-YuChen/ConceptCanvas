@@ -5,7 +5,7 @@
         startPage,
         canvas,
         text,
-        materialManager,
+        resourceManager,
         styleManager,
         testPage,
         otherPage,
@@ -75,9 +75,9 @@
                 "\uE8A5", // Document
                 "Segoe MDL2 Assets");
 
-        public static readonly PageDefinition MaterialManager =
+        public static readonly PageDefinition ResourceManager =
             new(
-                PageType.materialManager,
+                PageType.resourceManager,
                 PageCategory.Manager,
                 true,
                 "pack://application:,,,/Resources/Icons/Logo.png",

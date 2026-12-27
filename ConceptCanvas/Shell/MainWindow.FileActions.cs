@@ -116,6 +116,11 @@ namespace ConceptCanvas.Shell
             try
             {
                 var view = (CanvasPageView)page.View;
+                if (view.Importing)
+                {
+                    MessageBox.Show(this, "图片正在导入，请完成后再保存。", "导入图片");
+                    return false;
+                }
                 if (view.RelationPanel.IsVisible)
                 {
                     ShowOperationError("保存画布", new InvalidOperationException("请先确认或取消正在编辑的关系。"));
@@ -142,6 +147,8 @@ namespace ConceptCanvas.Shell
                 if (_viewModel.FindCanvas(path) is { } other && other != tab)
                     throw new IOException("此文件已在另一个标签中打开，请选择其他文件名。");
                 page.SaveTo(path);
+                if (page.IndexWarning != null)
+                    MessageBox.Show(this, "画布已保存。重新打开时将重试。\n" + page.IndexWarning, "资源索引");
                 HighlightFile();
                 tab.Title = Path.GetFileNameWithoutExtension(path);
                 return true;

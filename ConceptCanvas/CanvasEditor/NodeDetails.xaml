@@ -14,6 +14,10 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,5,12">
+                <Button x:Name="ClosePanel" DockPanel.Dock="Right" Content="×" Width="24" Height="24"
+                        Style="{StaticResource PanelAction}" FontSize="17" Padding="0"
+                        Foreground="{DynamicResource Brush.TextSecondary}" ToolTip="收起正文面板"
+                        AutomationProperties.Name="收起正文面板"/>
                 <Button x:Name="Mode" DockPanel.Dock="Right" Content="阅读" Click="SwitchMode"
                         Visibility="Collapsed" Style="{StaticResource PanelAction}" Padding="6,0"
                         Foreground="{DynamicResource Brush.TabHighlight}" ToolTip="切换正文阅读与编辑  Ctrl+E"/>
@@ -53,6 +57,32 @@
                     <FlowDocumentScrollViewer x:Name="Reader" Visibility="Collapsed"
                             Template="{StaticResource MarkdownScrollTemplate}" Background="Transparent"
                             IsToolBarVisible="False" AutomationProperties.Name="节点正文阅读"/>
+                    <ItemsControl x:Name="LongReader" Visibility="Collapsed" Focusable="True"
+                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                                  VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.CacheLength="1,2"
+                                  AutomationProperties.Name="长正文阅读">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <ScrollViewer x:Name="LongScroll" CanContentScroll="True" Focusable="False"
+                                              VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled"
+                                              Template="{StaticResource VerticalScrollTemplate}">
+                                    <ItemsPresenter/>
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <RichTextBox Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}"
+                                    Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
+                                    IsReadOnly="True" IsUndoEnabled="False" BorderThickness="0" Padding="0"
+                                    VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
+                                    Loaded="PartLoaded" DataContextChanged="PartChanged" IsTabStop="False"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock x:Name="Placeholder" Text="在这里写下设定…" FontSize="15"
                                Foreground="{DynamicResource Brush.TextSecondary}" IsHitTestVisible="False"/>
                 </Grid>

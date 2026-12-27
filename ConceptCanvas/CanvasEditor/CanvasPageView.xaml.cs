@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Point = System.Windows.Point;
-using Brushes = System.Windows.Media.Brushes;
 
 namespace ConceptCanvas.CanvasEditor;
 
@@ -11,27 +10,35 @@ public partial class CanvasPageView : UserControl
 {
     private CanvasPageController Page => (CanvasPageController)DataContext;
     private readonly DrawingBrush _dots;
-    private Border? _selected;
+    private CanvasElementView? _selected;
     private TextBox? _editor;
     private bool _creating;
     private MouseButton? _drag;
+    private bool _panning;
+    private bool _panMoved;
     private Point _last;
     private bool _restored;
+    private const double TableInteractionScale = 0.5;
+    private bool MoveOnly(CanvasElementView card) =>
+        card.Element is CanvasTable && Camera.Matrix.M11 < TableInteractionScale;
 
     public CanvasPageView()
     {
         InitializeComponent();
+        Details.ClosePanel.Click += ToggleDetails;
         Loaded += RestoreCanvas;
+        InitializeImages();
         SizeChanged += (_, _) =>
         {
             DetailsColumn.MaxWidth = Math.Clamp(ActualWidth - 240, 200, 540);
             Coordinates.Visibility = ActualWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
         };
-        UpdateNodeCount();
+        UpdateElementCount();
         _dots = ((DrawingBrush)Viewport.Background).Clone();
         Viewport.Background = _dots;
         Unloaded += (_, _) =>
         {
+            CancelPlacement();
             FinishEditing();
             EndDrag();
             CloseRelation();
@@ -42,42 +49,50 @@ public partial class CanvasPageView : UserControl
     {
         Loaded -= RestoreCanvas;
         _restored = true;
+        if (Page.IndexWarning != null)
+        {
+            ImageNotice.Visibility = Visibility.Visible;
+            ImageStatus.Text = Page.IndexWarning;
+            ImageStatus.ToolTip = Page.IndexWarning;
+        }
         var (x, y, zoom) = Page.CameraState;
         ApplyCamera(new Matrix(zoom, 0, 0, zoom, Viewport.ActualWidth / 2 - x * zoom,
                                Viewport.ActualHeight / 2 - y * zoom));
-        var cards = Page.Nodes.ToDictionary(node => node, AddCard);
+        var cards = Page.Elements.ToDictionary(element => element, AddCard);
         World.UpdateLayout();
         foreach (var edge in Page.Edges)
             Links.Children.Add(new CanvasEdgeView(edge, cards[edge.From], cards[edge.To]));
         RefreshLinks();
-        UpdateNodeCount();
+        UpdateElementCount();
     }
 
-    internal bool Locate(Guid id, Guid? target, string? label, string query)
+    internal bool Locate(Guid id, Guid? target, string? label, string query,
+        ElementType fromType = ElementType.Concept, ElementType toType = ElementType.Concept)
     {
         CommitTitle();
         Point center;
         if (target != null)
         {
             var link = Links.Children.OfType<CanvasEdgeView>().FirstOrDefault(v =>
-                v.Edge.From.Id == id && v.Edge.To.Id == target && v.Edge.Label == label);
+                v.Edge.From.Key == new ElementKey(fromType, id) &&
+                v.Edge.To.Key == new ElementKey(toType, target.Value) && v.Edge.Label == label);
             if (link == null) return false;
-            SelectNode(null);
+            SelectElement(null);
             SelectEdge(link);
             center = link.LabelCenter;
         }
         else
         {
-            var card = World.Children.OfType<Border>().FirstOrDefault(c =>
-                c.DataContext is CanvasBlockItem item && item.Id == id);
-            if (card?.DataContext is not CanvasBlockItem node) return false;
+            var card = World.Children.OfType<ConceptNodeView>().FirstOrDefault(c =>
+                c.Node.Id == id);
+            if (card == null) return false;
+            var node = card.Node;
             int at = node.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase);
             if (at < 0 && !node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) return false;
-            if (!DetailsVisible) TogglePanel();
             if (at >= 0) Details.ShowSource();
-            SelectNode(card);
+            SelectElement(card);
             UpdateLayout();
-            center = new Point(node.X + card.ActualWidth / 2, node.Y + card.ActualHeight / 2);
+            center = card.Center;
             if (at >= 0)
             {
                 var body = Details.BodyEditor;
@@ -112,7 +127,9 @@ public partial class CanvasPageView : UserControl
 
     private void Zoom(object sender, MouseWheelEventArgs e)
     {
-        if (_drag == null) ZoomAt(e.GetPosition(Viewport), e.Delta);
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            HandleImageWheel(e.OriginalSource as DependencyObject, e.Delta);
+        else if (_drag == null) ZoomAt(e.GetPosition(Viewport), e.Delta);
         e.Handled = true;
     }
 
@@ -122,11 +139,10 @@ public partial class CanvasPageView : UserControl
     internal void ZoomStep(int direction) => ZoomAt(ViewCenter, direction * 120);
     internal void ActualSize() => SetScale(ViewCenter, 1);
 
-    internal void FitNodes()
+    internal void FitElements()
     {
         var bounds = Rect.Empty;
-        foreach (Border card in World.Children)
-            bounds.Union(new Rect(Canvas.GetLeft(card), Canvas.GetTop(card), card.ActualWidth, card.ActualHeight));
+        foreach (CanvasElementView card in World.Children) bounds.Union(card.Bounds);
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1) return;
 
         double scale = Math.Min((Viewport.ActualWidth - 64) / bounds.Width,
@@ -154,7 +170,19 @@ public partial class CanvasPageView : UserControl
 
     private void ApplyCamera(Matrix matrix)
     {
+        double previousScale = Camera.Matrix.M11;
         Camera.Matrix = matrix;
+        if (matrix.M11 < TableInteractionScale && previousScale >= TableInteractionScale &&
+            PreviewLine.Visibility == Visibility.Visible) EndDrag();
+        if (matrix.M11 < TableInteractionScale && previousScale >= TableInteractionScale && Table != null)
+        {
+            Table.Exit();
+            EndDrag();
+            Viewport.Focus();
+        }
+        UpdateTableTools();
+        if (matrix.M11 < TableInteractionScale && _drag == null) Viewport.Cursor = null;
+        RefreshImages();
         // Keep the dot grid legible without drawing an unbounded background.
         double step = 24 * matrix.M11;
         while (step < 16) step *= 2;
@@ -168,6 +196,8 @@ public partial class CanvasPageView : UserControl
         Coordinates.Text = $"X  {world.X:0}     Y  {world.Y:0}";
         ZoomOut.IsEnabled = matrix.M11 > 0.250001;
         ZoomIn.IsEnabled = matrix.M11 < 3.999999;
+        if ((previousScale < TableInteractionScale) != (matrix.M11 < TableInteractionScale))
+            UpdateElementCount();
         ScaleLabel.Text = $"{matrix.M11 * 100:0}%";
     }
 
@@ -175,37 +205,70 @@ public partial class CanvasPageView : UserControl
     {
         if (_drag != null) return;
         var position = e.GetPosition(Viewport);
-        if (e.ChangedButton == MouseButton.Middle)
+        if (e.ChangedButton == MouseButton.Left && _editor?.IsMouseOver == true) return;
+        if (ToolChoices.IsVisible && e.ChangedButton == MouseButton.Right)
+        {
+            CancelPlacement();
+            e.Handled = true;
+            return;
+        }
+        if (Table?.Editor?.IsMouseOver == true && e.ChangedButton != MouseButton.Middle) return;
+        if (e.ChangedButton == MouseButton.Right &&
+            HitElement(e.OriginalSource as DependencyObject) is TableElementView context)
+            TableMenu(context, e.GetPosition(context.Cells));
+        else if (e.ChangedButton == MouseButton.Middle)
         {
             Viewport.Focus();
-            StartDrag(MouseButton.Middle, position);
+            BeginPan(MouseButton.Middle, position);
         }
         else if (e.ChangedButton == MouseButton.Left)
         {
-            if (_editor?.IsMouseOver == true) return;
             var hit = e.OriginalSource as FrameworkElement;
-            var node = hit as Border;
-            if (node?.Parent != World) node = null;
+            var node = HitElement(hit);
             Viewport.Focus();
             FinishEditing();
-            SelectNode(node);
-            if (hit?.Parent is CanvasEdgeView edge)
+            if (node is TableElementView table)
+            {
+                TablePointer(table, e, position);
+                e.Handled = true;
+                return;
+            }
+            if (node == null && hit?.Parent is not CanvasEdgeView)
+            {
+                if (IsPlacing) PlaceTool(position);
+                else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                {
+                    SelectElement(null);
+                    BeginBox(position);
+                }
+                else BeginPan(MouseButton.Left, position);
+                e.Handled = true;
+                return;
+            }
+            SelectElement(node);
+            if (node is ImageElementView image && hit == image.Grip)
+                BeginResize(image, position);
+            else if (hit?.Parent is CanvasEdgeView edge)
             {
                 SelectEdge(edge);
                 if (e.ClickCount == 2) OpenRelation(edge.From, edge.To);
             }
-            else if (node != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            else if (node != null && !MoveOnly(node) && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
                 BeginLink(node, position);
-            else if (e.ClickCount == 2)
-            {
-                if (node == null) CreateNode(Camera.Inverse!.Transform(position));
-                else EditTitle(node);
-            }
+            else if (e.ClickCount == 2 && node is ConceptNodeView concept) EditTitle(concept);
             else if (node != null) StartDrag(MouseButton.Left, position);
-            else BeginBox(position);
         }
         else return;
         e.Handled = true;
+    }
+
+    private void BeginPan(MouseButton button, Point position)
+    {
+        StartDrag(button, position);
+        if (_drag == null) return;
+        _panning = true;
+        _panMoved = false;
+        Viewport.Cursor = Cursors.Hand;
     }
 
     private void StartDrag(MouseButton button, Point position)
@@ -213,12 +276,25 @@ public partial class CanvasPageView : UserControl
         if (!Viewport.CaptureMouse()) return;
         _drag = button;
         _last = position;
-        if (button == MouseButton.Middle) Viewport.Cursor = Cursors.Hand;
     }
 
     private void PointerMove(object sender, MouseEventArgs e)
     {
-        if (_drag == null) return;
+        if (_drag == null)
+        {
+            if (IsPlacing) { Viewport.Cursor = Cursors.Cross; return; }
+            Viewport.Cursor = null;
+            if (Table is { } table && !MoveOnly(table) && table.IsMouseOver && table.Editor?.IsMouseOver != true)
+            {
+                var p = e.GetPosition(table.Cells);
+                if (table.Corner(p, Camera.Matrix.M11) is { } corner)
+                    Viewport.Cursor = corner.left == corner.top ? Cursors.SizeNWSE : Cursors.SizeNESW;
+                else if (table.Divider(p, Camera.Matrix.M11) is { } divider)
+                    Viewport.Cursor = divider.column ? Cursors.SizeWE : Cursors.SizeNS;
+                else if (table.CellAt(p) is (< 0, _) or (_, < 0)) Viewport.Cursor = Cursors.SizeAll;
+            }
+            return;
+        }
         DragTo(e.GetPosition(Viewport));
     }
 
@@ -226,14 +302,24 @@ public partial class CanvasPageView : UserControl
     {
         var delta = position - _last;
         _last = position;
-        if (_boxOrigin != null) ResizeBox(position);
+        if (_corner != null && Table is { } cornerTable) ResizeCorner(cornerTable, position);
+        else if (_divider != null && Table is { } table) ResizeAxis(table, position);
+        else if (_resizing && _selected is ImageElementView image) ResizeTo(image, position);
+        else if (_boxOrigin != null) ResizeBox(position);
         else if (PreviewLine.Visibility == Visibility.Visible) PreviewLink(position);
-        else if (_drag == MouseButton.Middle) Pan(delta.X, delta.Y);
-        else if (_selected?.DataContext is CanvasBlockItem node)
+        else if (_panning || _drag == MouseButton.Middle)
         {
+            _panMoved |= delta.LengthSquared > 0;
+            Pan(delta.X, delta.Y);
+        }
+        else if (_selected != null && delta.LengthSquared > 0)
+        {
+            var node = _selected.Element;
             node.X += delta.X / Camera.Matrix.M11;
             node.Y += delta.Y / Camera.Matrix.M11;
-            Place(_selected, node);
+            _selected.Place();
+            if (Table != null) UpdateTableTools();
+            if (_selected is ImageElementView) RefreshImages();
             RefreshLinks(_selected);
             Page.MarkChanged();
         }
@@ -247,6 +333,7 @@ public partial class CanvasPageView : UserControl
 
     private void CompleteDrag(Point position)
     {
+        if (_panning && !_panMoved && _drag == MouseButton.Left) SelectElement(null);
         if (_boxOrigin != null)
         {
             ResizeBox(position);
@@ -266,76 +353,77 @@ public partial class CanvasPageView : UserControl
         if (_boxOrigin != null)
         {
             ClearBox();
-            UpdateNodeCount();
+            Details.ShowElement(null);
+            UpdateElementCount();
         }
         _boxOrigin = null;
         SelectionBox.Visibility = Visibility.Collapsed;
         PreviewLine.Visibility = Visibility.Collapsed;
+        _corner = null;
+        _divider = null;
+        _resizing = _panning = false;
         _drag = null;
         Viewport.Cursor = null;
         if (Viewport.IsMouseCaptured) Viewport.ReleaseMouseCapture();
     }
 
-    private static void Place(Border card, CanvasBlockItem node)
+    private CanvasElementView? HitElement(DependencyObject? hit)
     {
-        Canvas.SetLeft(card, node.X);
-        Canvas.SetTop(card, node.Y);
+        while (hit is Visual && hit != Viewport)
+        {
+            if (hit is CanvasElementView card && card.Parent == World) return card;
+            hit = VisualTreeHelper.GetParent(hit);
+        }
+        return null;
     }
 
     private void CreateNode(Point center)
     {
         var node = Page.Add(center.X - 70, center.Y - 24);
-        var card = AddCard(node);
-        SelectNode(card);
+        var card = (ConceptNodeView)AddCard(node);
+        SelectElement(card);
         EditTitle(card, true);
     }
 
-    private Border AddCard(CanvasBlockItem node)
+    private CanvasElementView AddCard(CanvasElement element)
     {
-        var card = new Border
+        var card = CanvasElementView.Create(element);
+        if (card is TableElementView table) table.Changed += () => Page.MarkChanged();
+        card.SizeChanged += (_, _) =>
         {
-            DataContext = node, MinWidth = 140, MaxWidth = 320, MinHeight = 48,
-            Padding = new Thickness(14, 8, 14, 8), CornerRadius = new CornerRadius(9),
-            BorderThickness = new Thickness(2)
+            RefreshLinks(card);
+            if (card == Table) UpdateTableTools();
         };
-        card.SetResourceReference(Border.BackgroundProperty, "Brush.TopBarBackground");
-        Place(card, node);
-        card.SizeChanged += (_, _) => RefreshLinks(card);
-        card.Child = NodeTitle(node);
         World.Children.Add(card);
         return card;
     }
 
-    private void SelectNode(Border? card)
+    private void SelectElement(CanvasElementView? card)
     {
         ClearBox();
         SelectEdge(null);
         if (_selected != null)
         {
-            _selected.SetResourceReference(Border.BorderBrushProperty, "Brush.TabToggleBorder");
+            if (_selected is ImageElementView old) old.Grip.Visibility = Visibility.Collapsed;
+            Table?.Exit();
+            _selected.Highlight(false);
             Panel.SetZIndex(_selected, 0);
         }
         _selected = card;
-        Details.ShowNode(card?.DataContext as CanvasBlockItem);
-        UpdateNodeCount();
+        Details.ShowElement(card?.Element);
+        if (card is ConceptNodeView && !DetailsVisible) TogglePanel();
+        UpdateElementCount();
         if (card == null) return;
-        card.SetResourceReference(Border.BorderBrushProperty, "Brush.TabHighlight");
+        if (card is ImageElementView image) image.Grip.Visibility = Visibility.Visible;
+        card.Highlight(true);
         Panel.SetZIndex(card, 1);
     }
 
-    private void EditTitle(Border card, bool creating = false)
+    private void EditTitle(ConceptNodeView card, bool creating = false)
     {
         _creating = creating;
-        _editor = new TextBox
-        {
-            Text = ((CanvasBlockItem)card.DataContext).Name, FontSize = 15,
-            FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0), TextWrapping = TextWrapping.Wrap
-        };
-        _editor.SetResourceReference(ForegroundProperty, "Brush.TextPrimary");
-        card.Child = _editor;
-        UpdateNodeCount();
+        _editor = card.CreateEditor();
+        UpdateElementCount();
         _editor.LostKeyboardFocus += EditorLostFocus;
         _editor.Focus();
         _editor.SelectAll();
@@ -345,32 +433,25 @@ public partial class CanvasPageView : UserControl
 
     private void FinishEditing(bool cancel = false)
     {
-        if (_editor == null || _selected == null) return;
+        if (_editor == null || _selected is not ConceptNodeView concept) return;
         string title = _editor.Text.Trim();
         _editor.LostKeyboardFocus -= EditorLostFocus;
         _editor = null;
-        UpdateNodeCount();
+        UpdateElementCount();
         if (cancel && _creating)
         {
             TryDeleteSelection();
             return;
         }
-        var node = (CanvasBlockItem)_selected.DataContext;
+        var node = concept.Node;
         if (!cancel && title.Length > 0 && title != node.Name)
         {
             node.Name = title;
-            Details.ShowNode(node);
+            Details.ShowElement(node);
             Page.MarkChanged();
         }
-        _selected.Child = NodeTitle(node);
+        concept.ShowTitle();
     }
-
-    private static TextBlock NodeTitle(CanvasBlockItem node) => new()
-    {
-        Text = node.Name, FontSize = 15, FontWeight = FontWeights.SemiBold,
-        TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
-    };
 
     private GridLength _detailsWidth;
 
@@ -383,7 +464,6 @@ public partial class CanvasPageView : UserControl
         DetailsColumn.MinWidth = opening ? 200 : 0;
         DetailsColumn.Width = opening ? _detailsWidth : new GridLength(0);
         Details.Visibility = DetailsGrip.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-        PanelToggle.Content = opening ? "收起正文" : "展开正文";
         Viewport.Focus();
     }
 
@@ -393,13 +473,20 @@ public partial class CanvasPageView : UserControl
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
+        if (ToolChoices.IsVisible && e.Key == Key.Escape)
+        {
+            CancelPlacement();
+            e.Handled = true;
+            return;
+        }
+        if (TableKey(e)) { e.Handled = true; return; }
         if (_editor != null)
         {
             if (e.Key is not (Key.Enter or Key.Escape)) return;
             FinishEditing(e.Key == Key.Escape);
             Viewport.Focus();
         }
-        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control && _selected != null)
+        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control && Details.CurrentConcept != null)
         {
             if (!e.IsRepeat)
             {
@@ -413,7 +500,7 @@ public partial class CanvasPageView : UserControl
             else
             {
                 EndDrag();
-                SelectNode(null);
+                SelectElement(null);
             }
         }
         else return;

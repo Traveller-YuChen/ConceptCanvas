@@ -129,7 +129,7 @@ public partial class MainWindow
         try
         {
             if (folder) CopyFolder(source, stage);
-            else File.Copy(source, stage);
+            else CopyFile(source, stage);
             if (folder) Directory.Move(stage, destination);
             else File.Move(stage, destination);
         }
@@ -141,6 +141,13 @@ public partial class MainWindow
         }
     }
 
+    private static void CopyFile(string source, string destination)
+    {
+        if (Same(Path.GetExtension(source), CanvasFile.Extension))
+            CanvasFile.Copy(source, destination);
+        else File.Copy(source, destination);
+    }
+
     private static void CopyFolder(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -150,7 +157,7 @@ public partial class MainWindow
                 throw new IOException("文件夹包含链接，已取消复制。");
             string child = Path.Combine(destination, item.Name);
             if (item is DirectoryInfo) CopyFolder(item.FullName, child);
-            else File.Copy(item.FullName, child);
+            else CopyFile(item.FullName, child);
         }
     }
 }

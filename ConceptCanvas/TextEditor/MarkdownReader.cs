@@ -21,7 +21,7 @@ internal static class MarkdownReader
         var document = new FlowDocument
         {
             FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"),
-            FontSize = size, PagePadding = new Thickness(16, 4, 24, 48),
+            FontSize = size, PagePadding = new Thickness(0),
             TextAlignment = TextAlignment.Left
         };
         document.SetResourceReference(FlowDocument.ForegroundProperty, "Brush.TextPrimary");
@@ -29,7 +29,38 @@ internal static class MarkdownReader
         return document;
     }
 
-    private static void Blocks(ContainerBlock source, BlockCollection output, double size)
+    // Keep Markdown context (references, lists, tables) intact. Only WPF layout is split.
+    internal sealed record Part(MarkdownDocument Document, int Start, int Count, double FontSize)
+    {
+        private IEnumerable<Markdig.Syntax.Block> Slice()
+        {
+            for (int n = Start; n < Start + Count; n++) yield return Document[n];
+        }
+
+        internal FlowDocument Render()
+        {
+            var result = new FlowDocument { FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"),
+                FontSize = FontSize, PagePadding = new Thickness(0, 0, 8, 0), TextAlignment = TextAlignment.Left };
+            result.SetResourceReference(FlowDocument.ForegroundProperty, "Brush.TextPrimary");
+            Blocks(Slice(), result.Blocks, FontSize);
+            return result;
+        }
+    }
+
+    internal static IEnumerable<Part> Parts(string source, double size)
+    {
+        var doc = Markdown.Parse(source, Pipeline);
+        for (int start = 0; start < doc.Count;)
+        {
+            int end = start + 1;
+            while (end < doc.Count && end - start < 12 && doc[end].Span.End - doc[start].Span.Start < 1000)
+                end++;
+            yield return new Part(doc, start, end - start, size);
+            start = end;
+        }
+    }
+
+    private static void Blocks(IEnumerable<Markdig.Syntax.Block> source, BlockCollection output, double size)
     {
         foreach (var block in source)
         {
@@ -75,7 +106,7 @@ internal static class MarkdownReader
                     {
                         paragraph.FontWeight = FontWeights.SemiBold;
                         paragraph.FontSize = size * (heading.Level switch { 1 => 1.85, 2 => 1.5, 3 => 1.25, _ => 1.1 });
-                        paragraph.Margin = new Thickness(0, output.Count == 0 ? 0 : 16, 0, 8);
+                        paragraph.Margin = new Thickness(0, output.FirstBlock == null ? 0 : 16, 0, 8);
                     }
                     Inlines(leaf.Inline, paragraph.Inlines);
                     output.Add(paragraph);

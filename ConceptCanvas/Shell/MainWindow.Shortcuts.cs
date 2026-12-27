@@ -131,7 +131,15 @@ public partial class MainWindow
     {
         if (tab.Definition.Type == PageType.canvas &&
             _viewModel.PageManager.TryGetController(tab.PageId, out var controller) &&
-            controller?.View is CanvasPageView canvas) canvas.CommitTitle();
+            controller?.View is CanvasPageView canvas)
+        {
+            if (canvas.Importing)
+            {
+                MessageBox.Show(this, "图片正在导入，请完成后再关闭。", "导入图片");
+                return false;
+            }
+            canvas.CommitTitle();
+        }
         if (tab.Definition.Type is not (PageType.text or PageType.canvas) ||
             !_viewModel.PageManager.TryGetState(tab.PageId, out var state) ||
             state is not { IsSaved: false, LastModifiedTime: not null }) return true;

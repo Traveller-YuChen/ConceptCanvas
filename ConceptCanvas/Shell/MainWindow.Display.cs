@@ -26,9 +26,9 @@ public partial class MainWindow
         var itemStyle = (Style)FindResource("TopBarMenuItemStyle");
         if (CurrentPageHost.Content is CanvasPageView canvas)
         {
-            var fit = CreateMenuItem("显示全部节点", "", itemStyle);
+            var fit = CreateMenuItem("显示全部元素", "", itemStyle);
             fit.IsEnabled = canvas.World.Children.Count > 0;
-            fit.Click += (_, _) => canvas.FitNodes();
+            fit.Click += (_, _) => canvas.FitElements();
             var zoomIn = CreateMenuItem("放大画布", "滚轮向上", itemStyle);
             var zoomOut = CreateMenuItem("缩小画布", "滚轮向下", itemStyle);
             zoomIn.StaysOpenOnClick = zoomOut.StaysOpenOnClick = true;

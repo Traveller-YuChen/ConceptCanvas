@@ -109,21 +109,21 @@
 
     <Style x:Key="VerticalScrollBarStyle" TargetType="ScrollBar">
         <Setter Property="MinWidth" Value="0"/>
-        <Setter Property="Width" Value="10"/>
+        <Setter Property="Width" Value="14"/>
         <Setter Property="Cursor" Value="Arrow"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
                     <Border Background="{DynamicResource Brush.TabStripBackground}" CornerRadius="5">
-                        <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+                        <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True" ViewportSize="NaN">
                             <Track.DecreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource ScrollPageButton}" Command="ScrollBar.PageUpCommand"/>
                             </Track.DecreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb x:Name="Handle" Background="{DynamicResource Brush.TabForeground}" Opacity="0.48">
+                                <Thumb x:Name="Handle" Height="48" Background="{DynamicResource Brush.TabForeground}" Opacity="0.48">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border Margin="1" Background="{TemplateBinding Background}" CornerRadius="4"/>
+                                            <Border Margin="2,1" Background="{TemplateBinding Background}" CornerRadius="5"/>
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>

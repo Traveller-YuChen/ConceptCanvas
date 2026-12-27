@@ -19,6 +19,7 @@ internal static class CanvasChecks
         }, null, 30000, Timeout.Infinite);
         try
         {
+            Environment.SetEnvironmentVariable("CONCEPTCANVAS_RESOURCES", Path.GetFullPath("测试资源库"));
             var app = new ConceptCanvas.App();
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -75,7 +76,7 @@ internal static class CanvasChecks
         Console.WriteLine("PASS 1/17  保存并读回同名节点、正文、位置、关系与视角");
 
         page.RemoveSelection([guild], []);
-        Require(page.SaveStatus == "未保存" && page.Nodes.Count == 2 && page.Edges.Count == 1,
+        Require(page.SaveStatus == "未保存" && page.Nodes.Count() == 2 && page.Edges.Count == 1,
             "删除后状态错误");
         page.SaveTo(path);
         var after = CanvasFile.Read(path);
@@ -135,6 +136,8 @@ internal static class CanvasChecks
             Tick();
         }
 
+        ResourceChecks.Run(w, vm, Wait);
+        ElementChecks.Run(w, vm, Wait);
         string root = Directory.CreateDirectory("雾港设定集").FullName;
         string a = Directory.CreateDirectory(Path.Combine(root, "人物")).FullName;
         string b = Directory.CreateDirectory(Path.Combine(root, "势力")).FullName;
@@ -280,8 +283,10 @@ internal static class CanvasChecks
         Require(body.IsVisible && body.SelectedText == "旧友" && details.Reader.Document == null, "阅读时搜索定位失败");
         Click(details.Mode);
         Console.WriteLine("PASS  节点 Markdown 阅读、保存回读、撤销、切换与搜索定位");
+        var currentDocument = details.Reader.Document;
         Wait(w.JumpAsync(Find("会长").Single()));
-        Require(!details.Mode.IsVisible && details.Reader.Document == null && view.Details.TitleLabel.Text == "" && model.Edges.Count == 3, "关系定位失败");
+        Require(details.Mode.IsVisible && currentDocument != null && details.Reader.Document == currentDocument &&
+            details.CurrentConcept?.Id == captain.Id && model.Edges.Count == 3, "关系定位时丢失概念正文");
         Wait(w.JumpAsync(Find("渡口商会").Single(h => h.Node == guild.Id)));
         Require(view.Details.TitleLabel.Text == "渡口商会", "同名正文和标题混淆");
         Console.WriteLine("PASS 6/17  跨目录、未保存画布正文、关系及标题跳转");
@@ -301,6 +306,8 @@ internal static class CanvasChecks
         Tick();
         w.UpdateLayout();
         var doc = md.Reader.Document!;
+        Require(double.IsPositiveInfinity(md.Reader.MaxWidth) && md.Reader.Margin == md.SourcePane.Margin,
+            "Markdown 阅读区宽度受限或外边距不一致");
         var rendered = new System.Windows.Documents.TextRange(doc.ContentStart, doc.ContentEnd).Text;
         Require(md.Reader.IsVisible && !md.Editor.IsVisible && rendered.Contains("雾港") &&
             !rendered.Contains("**") && doc.Blocks.OfType<System.Windows.Documents.Table>().Any() &&

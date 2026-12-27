@@ -48,7 +48,7 @@
         <FlowDocumentScrollViewer x:Name="Reader" Visibility="Collapsed" IsToolBarVisible="False"
             Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
             Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}"
-            MaxWidth="880" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Markdown 阅读"
+            VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Markdown 阅读"
             Template="{StaticResource MarkdownScrollTemplate}"/>
         <Border Grid.Row="1" Background="{DynamicResource Brush.TopBarBackground}" Padding="12,0"
                 BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,1,0,0">

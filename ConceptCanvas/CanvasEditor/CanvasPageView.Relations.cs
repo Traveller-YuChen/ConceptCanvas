@@ -8,15 +8,15 @@ namespace ConceptCanvas.CanvasEditor;
 public partial class CanvasPageView
 {
     private CanvasEdgeView? _edge;
-    private Border? _from;
-    private Border? _to;
+    private CanvasElementView? _from;
+    private CanvasElementView? _to;
 
-    private void BeginLink(Border source, Point position)
+    private void BeginLink(CanvasElementView source, Point position)
     {
         StartDrag(MouseButton.Left, position);
         if (_drag == null) return;
-        PreviewLine.X1 = Canvas.GetLeft(source) + source.ActualWidth / 2;
-        PreviewLine.Y1 = Canvas.GetTop(source) + source.ActualHeight / 2;
+        PreviewLine.X1 = source.Center.X;
+        PreviewLine.Y1 = source.Center.Y;
         PreviewLine.Visibility = Visibility.Visible;
         PreviewLink(position);
     }
@@ -30,9 +30,9 @@ public partial class CanvasPageView
 
     private void DropLink(Point position)
     {
-        var target = Viewport.InputHitTest(position) as Border;
+        var target = HitElement(Viewport.InputHitTest(position) as DependencyObject);
         EndDrag();
-        if (_selected == null || target?.Parent != World || target == _selected) return;
+        if (_selected == null || target?.Parent != World || target == _selected || MoveOnly(target) || MoveOnly(_selected)) return;
         OpenRelation(_selected, target);
     }
 
@@ -41,19 +41,20 @@ public partial class CanvasPageView
         _edge?.Highlight(false);
         _edge = edge;
         _edge?.Highlight(true);
-        UpdateNodeCount();
+        if (edge != null) Details.ShowElement(null, "当前选择的是连接关系。");
+        UpdateElementCount();
     }
 
-    private void OpenRelation(Border from, Border to)
+    private void OpenRelation(CanvasElementView from, CanvasElementView to)
     {
         _from = from;
         _to = to;
         RelationHeading.Text = _edge == null ? "新建关系" : "编辑关系";
-        SourceName.Text = ((CanvasBlockItem)from.DataContext).Name;
-        TargetName.Text = ((CanvasBlockItem)to.DataContext).Name;
+        SourceName.Text = from.Element.Caption;
+        TargetName.Text = to.Element.Caption;
         RelationText.Text = _edge?.Edge.Label ?? "关联";
         RelationPanel.Visibility = Visibility.Visible;
-        UpdateNodeCount();
+        UpdateElementCount();
         RelationText.Focus();
         RelationText.SelectAll();
     }
@@ -87,7 +88,7 @@ public partial class CanvasPageView
     {
         _from = _to = null;
         RelationPanel.Visibility = Visibility.Collapsed;
-        UpdateNodeCount();
+        UpdateElementCount();
         if (IsVisible) Viewport.Focus();
     }
 
@@ -97,11 +98,10 @@ public partial class CanvasPageView
         if (_from == null || _to == null || label.Length == 0) return;
         if (_edge == null)
         {
-            var edge = Page.Connect((CanvasBlockItem)_from.DataContext,
-                (CanvasBlockItem)_to.DataContext, label);
+            var edge = Page.Connect(_from.Element, _to.Element, label);
             var view = new CanvasEdgeView(edge, _from, _to);
             Links.Children.Add(view);
-            SelectNode(null);
+            SelectElement(null);
             SelectEdge(view);
         }
         else
@@ -110,16 +110,16 @@ public partial class CanvasPageView
             Page.MarkChanged();
         }
         RefreshLinks(_from);
-        UpdateNodeCount();
+        UpdateElementCount();
         CloseRelation();
     }
 
     // Group both directions together so parallel and reverse edges stay distinct.
-    private void RefreshLinks(Border? card = null)
+    private void RefreshLinks(CanvasElementView? card = null)
     {
         var groups = Links.Children.OfType<CanvasEdgeView>()
             .Where(v => card == null || v.From == card || v.To == card)
-            .GroupBy(v => v.Edge.From.Id.CompareTo(v.Edge.To.Id) < 0 ? (v.From, v.To) : (v.To, v.From));
+            .GroupBy(v => v.Edge.From.Key.CompareTo(v.Edge.To.Key) < 0 ? (v.From, v.To) : (v.To, v.From));
         foreach (var group in groups)
         {
             var edges = group.ToArray();

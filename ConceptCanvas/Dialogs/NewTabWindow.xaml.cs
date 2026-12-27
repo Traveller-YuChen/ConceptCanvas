@@ -14,7 +14,7 @@ namespace ConceptCanvas.Dialogs
             public PageDefinition Definition { get; init; } = PageDefinition.OtherPage;
             public string DefaultName { get; init; } = "新页面";
             public bool RequireNameInput { get; init; } = true;
-            public bool PreviewStart => Definition == PageDefinition.MaterialManager;
+            public bool PreviewStart => Definition == PageDefinition.ResourceManager;
             public bool Preview => Definition != PageDefinition.Canvas && !IsTextType && Definition != PageDefinition.StartPage;
             public bool IsTextType => Definition.Type == PageType.text;
             public override string ToString() => Name;
@@ -34,7 +34,7 @@ namespace ConceptCanvas.Dialogs
             TypeListBox.Items.Add(new PageTypeOption { Name = "主页", Definition = PageDefinition.StartPage, DefaultName = "主页", RequireNameInput = false });
             TypeListBox.Items.Add(new PageTypeOption { Name = "画布", Definition = PageDefinition.Canvas, DefaultName = "画布" });
             TypeListBox.Items.Add(new PageTypeOption { Name = "文本", Definition = PageDefinition.Text, DefaultName = "new-text" });
-            TypeListBox.Items.Add(new PageTypeOption { Name = "素材管理器 · 预览", Definition = PageDefinition.MaterialManager, DefaultName = "素材管理器 · 预览", RequireNameInput = false });
+            TypeListBox.Items.Add(new PageTypeOption { Name = "资源管理器 · 预览", Definition = PageDefinition.ResourceManager, DefaultName = "资源管理器 · 预览", RequireNameInput = false });
             TypeListBox.Items.Add(new PageTypeOption { Name = "样式管理器 · 预览", Definition = PageDefinition.StyleManager, DefaultName = "样式管理器 · 预览", RequireNameInput = false });
             TypeListBox.Items.Add(new PageTypeOption { Name = "测试页 · 预览", Definition = PageDefinition.TestPage, DefaultName = "测试页 · 预览" });
             TypeListBox.Items.Add(new PageTypeOption { Name = "其他 · 预览", Definition = PageDefinition.OtherPage, DefaultName = "新页面" });

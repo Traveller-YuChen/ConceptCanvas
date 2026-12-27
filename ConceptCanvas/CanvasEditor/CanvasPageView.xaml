@@ -16,7 +16,8 @@
         <Grid x:Name="Viewport" ClipToBounds="True" Focusable="True" FocusVisualStyle="{x:Null}"
               PreviewMouseDown="PointerDown" MouseMove="PointerMove" MouseUp="PointerUp"
               LostMouseCapture="CaptureLost" PreviewMouseWheel="Zoom" PreviewKeyDown="HandleKey"
-              SizeChanged="ViewportChanged">
+              SizeChanged="ViewportChanged" AllowDrop="True" PreviewDragOver="DragFiles"
+              PreviewDragEnter="DragFiles" PreviewDrop="DropFiles">
             <Grid.Background>
                 <DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,24,24"
                               ViewboxUnits="Absolute" Viewbox="0,0,24,24">
@@ -47,11 +48,94 @@
                 </Border>
             </Canvas>
             <StackPanel x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                <TextBlock Text="双击空白处创建概念" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center"/>
-                <TextBlock Text="滚轮缩放   ·   按住中键拖动画布" Margin="0,8,0,0" FontSize="13"
+                <TextBlock Text="点击左上角添加工具，或拖入图片" FontWeight="SemiBold" FontSize="18" HorizontalAlignment="Center"/>
+                <TextBlock Text="左键拖动平移   ·   滚轮缩放" Margin="0,8,0,0" FontSize="13"
                            Foreground="{DynamicResource Brush.TextSecondary}"/>
             </StackPanel>
         </Grid>
+        <Canvas x:Name="TableTools" ClipToBounds="True" Visibility="Collapsed">
+            <Canvas.Resources>
+                <Style TargetType="Button" BasedOn="{StaticResource PanelAction}">
+                    <Setter Property="Height" Value="22"/>
+                    <Setter Property="Width" Value="22"/>
+                    <Setter Property="Padding" Value="0"/>
+                    <Setter Property="Focusable" Value="False"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.TabHighlight}"/>
+                    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHoverBackground}"/>
+                </Style>
+            </Canvas.Resources>
+            <Button x:Name="AddColumn" Content="＋" Click="AppendAxis" ToolTip="追加一列"/>
+            <Button x:Name="AddBoth" Content="＋" Click="AppendAxis" ToolTip="同时追加一行和一列"
+                    AutomationProperties.Name="同时追加一行和一列"/>
+            <Button x:Name="AddRow" Content="＋" Click="AppendAxis" ToolTip="追加一行"/>
+        </Canvas>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Left"
+                    Margin="12" x:Name="ElementTools">
+            <StackPanel.Resources>
+                <Geometry x:Key="ConceptIcon">M3,2 H17 Q19,2 19,4 V13 Q19,15 17,15 H9 L4,19 V15 H3 Q1,15 1,13 V4 Q1,2 3,2 Z M5,7 H15 M5,10 H11</Geometry>
+                <Geometry x:Key="ImageIcon">M3,2 H17 Q19,2 19,4 V16 Q19,18 17,18 H3 Q1,18 1,16 V4 Q1,2 3,2 Z M2,15 L7,10 10,13 14,8 19,14 M8,6 A1.5,1.5 0 1 1 5,6 A1.5,1.5 0 1 1 8,6</Geometry>
+                <Geometry x:Key="TableIcon">M1,2 H19 V18 H1 Z M1,7 H19 M1,12.5 H19 M7,7 V18 M13,7 V18</Geometry>
+                <Style TargetType="Path">
+                    <Setter Property="Stroke" Value="{DynamicResource Brush.TextPrimary}"/>
+                    <Setter Property="StrokeThickness" Value="1.5"/>
+                    <Setter Property="StrokeLineJoin" Value="Round"/>
+                    <Setter Property="HorizontalAlignment" Value="Center"/>
+                </Style>
+                <Style TargetType="Button" BasedOn="{StaticResource PanelAction}">
+                    <Setter Property="Focusable" Value="False"/>
+                    <Setter Property="Padding" Value="0"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+                </Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource Brush.TopBarBackground}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Brush.TabStripBorder}"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="CornerRadius" Value="8"/>
+                    <Setter Property="Padding" Value="3"/>
+                    <Setter Property="VerticalAlignment" Value="Top"/>
+                </Style>
+            </StackPanel.Resources>
+            <Border>
+                <Button x:Name="AddTool" Width="34" Height="34" Click="ToggleTool"
+                        PreviewMouseLeftButtonDown="ToolMouseDown"
+                        AutomationProperties.Name="添加画布元素" ToolTip="当前工具为概念，单击展开或退出，双击切换单次与连续放置">
+                    <Grid Width="24" Height="24">
+                        <Path x:Name="CurrentIcon" Data="{StaticResource ConceptIcon}" HorizontalAlignment="Left"/>
+                        <TextBlock Text="+" FontSize="15" FontWeight="Bold" VerticalAlignment="Bottom"
+                                   HorizontalAlignment="Right" Margin="0,0,0,-3" Foreground="{DynamicResource Brush.TabHighlight}"/>
+                    </Grid>
+                </Button>
+            </Border>
+            <Border x:Name="ToolChoices" Margin="6,0,0,0" Visibility="Collapsed">
+                <DockPanel>
+                    <TextBlock x:Name="PlacementLabel" DockPanel.Dock="Right" VerticalAlignment="Center"
+                               Margin="5,0,7,0" Foreground="{DynamicResource Brush.TabHighlight}"
+                               ToolTip="双击主按钮切换单次与连续放置"/>
+                    <UniformGrid Rows="1" Width="156" Height="54">
+                        <Button x:Name="ConceptTool" Tag="Concept" Click="ChooseTool">
+                            <StackPanel><Path Data="{StaticResource ConceptIcon}"/>
+                                <TextBlock Text="概念" Margin="0,5,0,0"/></StackPanel>
+                        </Button>
+                        <Button x:Name="PictureTool" Tag="Image" Click="ChooseTool">
+                            <StackPanel><Path Data="{StaticResource ImageIcon}"/>
+                                <TextBlock Text="图片" Margin="0,5,0,0"/></StackPanel>
+                        </Button>
+                        <Button x:Name="TableTool" Tag="Table" Click="ChooseTool">
+                            <StackPanel><Path Data="{StaticResource TableIcon}"/>
+                                <TextBlock Text="表格" Margin="0,5,0,0"/></StackPanel>
+                        </Button>
+                    </UniformGrid>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+        <Border x:Name="ImageNotice" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+                Margin="12" Background="{DynamicResource Brush.TopBarBackground}" BorderBrush="{DynamicResource Brush.TabToggleBorder}"
+                BorderThickness="1" CornerRadius="6" Padding="10,5">
+            <DockPanel>
+                <Button Content="×" DockPanel.Dock="Right" Click="DismissImageNotice" Style="{StaticResource PanelAction}"/>
+                <TextBlock x:Name="ImageStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
         <pages:NodeDetails x:Name="Details" Grid.Column="1" BodyChanged="NodeBodyChanged"
                            ReturnToCanvas="ReturnToCanvas"/>
         <GridSplitter x:Name="DetailsGrip" Grid.Column="1" HorizontalAlignment="Left"
@@ -110,9 +194,6 @@
         <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource Brush.TopBarBackground}" Padding="14,0"
                 BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,1,0,0">
             <DockPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Brush.TextSecondary}">
-                <Button x:Name="PanelToggle" DockPanel.Dock="Right" Click="ToggleDetails" Height="28"
-                        Style="{StaticResource PanelAction}" Content="收起正文" Focusable="False" Margin="6,0,0,0"/>
-                <Border DockPanel.Dock="Right" Width="1" Height="16" Background="{DynamicResource Brush.TabStripBorder}" Margin="8,0,0,0"/>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <StackPanel.Resources>
                         <Style TargetType="Button" BasedOn="{StaticResource PanelAction}">
@@ -152,7 +233,7 @@
                 <Button x:Name="DeleteButton" Content="删除所选" Click="DeleteClicked" Visibility="Collapsed"
                         Focusable="False" Style="{StaticResource PanelAction}" ToolTip="删除所选及相连关系  Delete"
                         Foreground="{DynamicResource Brush.TabHighlight}" Background="{DynamicResource Brush.ButtonHoverBackground}"/>
-                <TextBlock x:Name="CanvasTips" VerticalAlignment="Center" Text="空白处拖动框选   ·   Shift + 拖动节点连线" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="CanvasTips" VerticalAlignment="Center" Text="Shift + 拖动空白处框选   ·   Shift + 拖动元素连线" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>
     </Grid>

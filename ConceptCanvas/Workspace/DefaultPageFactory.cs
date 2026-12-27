@@ -19,7 +19,7 @@ namespace ConceptCanvas.Workspace
                     state,
                     new StartPageView(),
                     new StartPageDataSource(
-                        title: $"{definition.Type} · 预览",
+                        title: definition == PageDefinition.ResourceManager ? "资源管理器 · 预览" : $"{definition.Type} · 预览",
                         description: "此页面仍在开发中。你可以先新建文本或打开本地文件。"))
             };
             ((FrameworkElement)controller.View).DataContext = controller;

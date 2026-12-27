@@ -1,10 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace ConceptCanvas.CanvasEditor;
 
-public sealed class CanvasBlockItem
+public sealed class CanvasBlockItem : CanvasElement
 {
-    public Guid Id { get; init; } = Guid.NewGuid();
-    public string Name { get; set; } = "新概念";
-    public string Body { get; set; } = string.Empty;
-    public double X { get; set; }
-    public double Y { get; set; }
+    internal override ElementType Type => ElementType.Concept;
+    [JsonRequired] public string Name { get; set; } = "新概念";
+    [JsonRequired] public string Body { get; set; } = string.Empty;
+    internal override string Caption => Name;
+    internal override bool ValidContent => !string.IsNullOrWhiteSpace(Name) && Body != null;
 }
