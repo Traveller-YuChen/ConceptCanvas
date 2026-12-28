@@ -95,7 +95,7 @@ internal static class ElementChecks
         var preview = new Workspace.DefaultPageFactory().Create(Workspace.PageDefinition.ResourceManager,
             Guid.NewGuid(), new Workspace.PageState());
         wait(preview.InitializeAsync());
-        Check(preview is Home.StartPageController { Title: "资源管理器 · 预览" }, "资源管理器预览名称错误");
+        Check(preview.View is ResourceManagement.ResourcePageView, "资源管理器未加载独立页面");
         wait(preview.DisposeAsync());
         view.CheckTableEditing();
         view.CheckElementInteractions(window);
@@ -425,14 +425,14 @@ public partial class CanvasPageView
         CompleteDrag(ViewCenter);
         Check(_selected == null && Details.CurrentConcept == concept.Node && Details.BodyEditor.Text == "守塔人",
             "单击空白处丢失正文");
-        Details.ClosePanel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.CloseRightButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(!DetailsVisible, "关闭正文按钮未生效");
         SelectElement(photo);
         Check(!DetailsVisible, "图片不应展开正文");
         SelectElement(concept);
         UpdateLayout();
         Check(DetailsVisible && Details.CurrentConcept == concept.Node, "重新展开后丢失正文");
-        Details.ClosePanel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        window.CloseRightButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         concept.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
             { RoutedEvent = Mouse.PreviewMouseDownEvent });
         EndDrag();

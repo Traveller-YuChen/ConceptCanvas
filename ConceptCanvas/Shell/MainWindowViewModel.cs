@@ -14,6 +14,18 @@ namespace ConceptCanvas.Shell
         public IPageManager PageManager { get; }
         public NavigationCoordinator Navigation { get; }
 
+        internal string? ProjectRoot { get; private set; }
+        internal event Action? ProjectChanged;
+
+        internal void SetProject(string root)
+        {
+            if (string.Equals(ProjectRoot, root, StringComparison.OrdinalIgnoreCase)) return;
+            ProjectRoot = root;
+            ProjectChanged?.Invoke();
+        }
+
+        internal TabItemModel? LastCanvas { get; private set; }
+
         public object? CurrentPage => PageManager.CurrentPage;
 
         public MainWindowViewModel()
@@ -99,6 +111,8 @@ namespace ConceptCanvas.Shell
         {
             if (string.IsNullOrWhiteSpace(e.PropertyName) || e.PropertyName == nameof(IPageManager.CurrentPage))
             {
+                if (CurrentPage is CanvasPageView && TabManager.SelectedItem is { Definition.Type: PageType.canvas } tab)
+                    LastCanvas = tab;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CurrentPage)));
             }
         }

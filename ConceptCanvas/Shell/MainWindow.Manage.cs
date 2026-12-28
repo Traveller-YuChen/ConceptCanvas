@@ -79,7 +79,7 @@ public partial class MainWindow
             throw new IOException("请选择当前资料夹内的目标目录。");
         if (folder && Within(directory, source)) throw new IOException("不能放入自身或子目录。");
         string target = AvailablePath(directory, name, Kind(folder, source));
-        foreach (var tab in _viewModel.TabManager.Tabs)
+        foreach (var tab in _viewModel.Navigation.OpenPages)
             if (_viewModel.PageManager.TryGetState(tab.PageId, out var state) && state?.Path is { Length: > 0 } path && Within(path, target))
                 throw new IOException("目标路径已有打开的标签。");
         return target;
@@ -90,7 +90,7 @@ public partial class MainWindow
         if (_viewModel.Navigation.IsChangingPages) throw new IOException("正在打开或关闭标签，请稍后重试。");
         CheckSource(source, folder);
         var pages = _viewModel.PageManager;
-        var affected = _viewModel.TabManager.Tabs.Where(tab =>
+        var affected = _viewModel.Navigation.OpenPages.Where(tab =>
             pages.TryGetState(tab.PageId, out var state) && state?.Path is { Length: > 0 } p &&
             (folder ? Within(p, source) : Same(p, source))).ToArray();
         if (action == "删除")

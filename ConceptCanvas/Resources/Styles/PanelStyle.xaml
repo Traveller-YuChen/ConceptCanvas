@@ -35,7 +35,7 @@
     <Style x:Key="PrimaryAction" TargetType="Button" BasedOn="{StaticResource PanelAction}">
         <Setter Property="Background" Value="{DynamicResource Brush.TabHighlight}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.WorkspaceBackground}"/>
     </Style>
     <Style x:Key="PanelChoice" TargetType="ListBoxItem">
         <Setter Property="Padding" Value="12,8"/>
@@ -112,5 +112,64 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+    <Style x:Key="PanelTreeItem" TargetType="TreeViewItem">
+        <Setter Property="Padding" Value="4,6"/>
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TreeViewItem">
+                    <StackPanel>
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="5">
+                            <DockPanel>
+                                <ToggleButton x:Name="Arrow" Width="16" Focusable="False"
+                                    IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent">
+                                                <Path x:Name="Mark" Stroke="{DynamicResource Brush.TextSecondary}"
+                                                    StrokeThickness="1.4" Data="M1,0 L5,4 L1,8" RenderTransformOrigin="0.5,0.5"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Mark" Property="RenderTransform">
+                                                        <Setter.Value><RotateTransform Angle="90"/></Setter.Value>
+                                                    </Setter>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <ContentPresenter x:Name="PART_Header" ContentSource="Header" Margin="{TemplateBinding Padding}"/>
+                            </DockPanel>
+                        </Border>
+                        <ItemsPresenter x:Name="Children" Margin="14,0,0,0"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Children" Property="Visibility" Value="Collapsed"/></Trigger>
+                        <Trigger Property="HasItems" Value="False"><Setter TargetName="Arrow" Property="Visibility" Value="Hidden"/></Trigger>
+                        <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.ButtonHoverBackground}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.ButtonPressedBackground}"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value="0.65"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="PanelIconAction" TargetType="Button" BasedOn="{StaticResource PanelAction}">
+        <Setter Property="Width" Value="29"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path Data="{Binding}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.4" Width="16" Height="16" StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="FontSize" Value="14"/>
     </Style>
 </ResourceDictionary>

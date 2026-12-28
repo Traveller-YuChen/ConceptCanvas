@@ -4,34 +4,46 @@ using System.Windows.Media.Imaging;
 
 namespace ConceptCanvas.ResourceManagement;
 
-internal sealed record ImageResource(Guid Id, string Checksum, string Extension, int Width, int Height)
+internal sealed record ImageResource(Guid Id, string Checksum, string Extension, int Width, int Height,
+    string RelativePath, string Name)
 {
-    internal string RelativePath => Path.Combine("images", Checksum + Extension);
+    internal string Folder { get; init; } = "";
+    internal string Alias { get; init; } = "";
+    internal string Caption => Alias.Length > 0 ? Alias : Name.Length > 0 ? Name : Path.GetFileName(RelativePath);
 }
 
-internal sealed class ResourceManager
+internal sealed partial class ResourceManager
 {
     // A session-local snapshot. Pasting always gives the canvas independent arrays and a new ID.
     private CanvasEditor.CanvasTable? _table;
-    internal void CopyTable(CanvasEditor.CanvasTable table) => _table = table.Copy();
+    internal event Action? ImagesChanged;
+
+    internal event Action<Guid>? Used;
+    private Task _usage = Task.CompletedTask;
+    internal void RememberUse(Guid id)
+    {
+        _usage = _usage.ContinueWith(_ =>
+        {
+            try { Store.RecordUse(id); Used?.Invoke(id); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { System.Diagnostics.Debug.WriteLine(ex); }
+        }, TaskScheduler.Default);
+    }
+
+    internal void CopyTable(CanvasEditor.CanvasTable table)
+    {
+        _table = table.Copy();
+    }
     internal CanvasEditor.CanvasTable? TableCopy() => _table?.Copy();
 
     private const int MaxBytes = 32 * 1024 * 1024;
-    private static readonly Lazy<ResourceManager> Instance = new(() => new ResourceManager(DefaultRoot()));
+    private static readonly Lazy<ResourceManager> Instance = new(() => new ResourceManager(LibraryRoot.Resolve()));
     internal static ResourceManager Shared => Instance.Value;
     internal string Root { get; }
     internal ResourceStore Store { get; }
     internal ImageCache Cache { get; }
     private readonly string _images;
     private readonly object _importGate = new();
-
-    private static string DefaultRoot()
-    {
-        var path = Environment.GetEnvironmentVariable("CONCEPTCANVAS_RESOURCES");
-        return !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path)
-            ? path : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ConceptCanvas", "Resources");
-    }
 
     internal ResourceManager(string root)
     {
@@ -44,39 +56,38 @@ internal sealed class ResourceManager
     internal static bool Supports(string path) =>
         Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp";
 
-    internal Task<ImageResource> ImportAsync(string source) => Task.Run(() =>
+    internal Task<ImageResource> ImportAsync(string source, bool independent = false, string? directory = null) => Task.Run(() =>
     {
         lock (_importGate)
         {
             if (!Supports(source)) throw new InvalidDataException("支持 PNG、JPEG 和 BMP。");
             using var input = Open(source);
-            var resource = Inspect(input);
-            Directory.CreateDirectory(_images);
-            string path = Path.Combine(Root, resource.RelativePath);
-            bool exists = File.Exists(path);
-            if (exists)
+            var inspected = Inspect(input, Guid.NewGuid(), Path.GetFileName(source));
+            if (directory != null)
             {
-                using var found = Open(path);
-                if (Digest(found) != resource.Checksum) throw new InvalidDataException("资源目录中的文件校验失败。");
+                directory = directory.Replace('/', Path.DirectorySeparatorChar);
+                LibraryRoot.Managed(Root, directory);
+                inspected = inspected with { RelativePath = Path.Combine(directory, Path.GetFileName(inspected.RelativePath)) };
+            }
+            var resource = independent ? inspected : Store.ByContent(inspected.Checksum, directory) ?? inspected;
+            string path = LibraryRoot.ImageFile(Root, resource.RelativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (File.Exists(path))
+            {
+                VerifyExisting(resource);
+                Store.Register(resource);
             }
             else
             {
-                // Force a real decode before admitting a new resource.
                 Decode(input, resource, 128);
-                string temp = Path.Combine(_images, Guid.NewGuid().ToString("N") + ".tmp");
-                try
-                {
-                    input.Position = 0;
-                    using (var output = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    {
-                        input.CopyTo(output);
-                        output.Flush(true);
-                    }
-                    File.Move(temp, path);
-                }
-                finally { if (File.Exists(temp)) File.Delete(temp); }
+                using var staged = StagedImage.Write(Root, input);
+                staged.Publish(path);
+                // Restoring a missing file for a pre-existing ID must survive a failed re-registration.
+                if (resource != inspected) staged.Commit();
+                Store.Register(resource);
+                staged.Commit();
             }
-            Store.Register(resource);
+            ImagesChanged?.Invoke();
             return resource;
         }
     });
@@ -95,7 +106,7 @@ internal sealed class ResourceManager
         return Convert.ToHexString(SHA256.HashData(input));
     }
 
-    private static ImageResource Inspect(Stream input)
+    private static ImageResource Inspect(Stream input, Guid id, string name)
     {
         string hash = Digest(input);
         input.Position = 0;
@@ -110,31 +121,43 @@ internal sealed class ResourceManager
         int w = frame.PixelWidth, h = frame.PixelHeight;
         if (w <= 0 || h <= 0 || (long)w * h > 40_000_000)
             throw new InvalidDataException("图片尺寸无效或超过 4000 万像素。");
-        return new ImageResource(Guid.ParseExact(hash[..32], "N"), hash, extension, w, h);
+        return new ImageResource(id, hash, extension, w, h,
+            Path.Combine("images", $"{id:N}-{hash}{extension}"), name);
     }
 
     private BitmapSource Load(Guid id, int level)
     {
-        // The full hash in the filename keeps resources readable even if the index is lost.
-        string? name = null;
-        try { name = Path.GetFileName(Store.ImagePath(id)); }
-        catch (IOException) { /* The index can be rebuilt independently. */ }
-        string prefix = id.ToString("N").ToUpperInvariant();
-        string? path = name != null && Supports(name) && name.StartsWith(prefix, StringComparison.Ordinal)
-            && Path.GetFileNameWithoutExtension(name).Length == 64 && name[..64].All(Uri.IsHexDigit)
-            ? Path.Combine(_images, name) : null;
-        bool recover = !File.Exists(path);
-        if (recover) path = Directory.EnumerateFiles(_images, prefix + "*").FirstOrDefault(Supports);
-        if (path == null) throw new FileNotFoundException("找不到图片资源。");
-        using var input = Open(path);
-        var image = Inspect(input);
-        if (image.Id != id || !string.Equals(Path.GetFileName(path), Path.GetFileName(image.RelativePath),
-            StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("图片资源校验失败。");
-        var bitmap = Decode(input, image, level);
-        if (recover)
+        LibraryRoot.Check(Root);
+        ImageResource? known;
+        try { known = Store.Find(id); }
+        catch (IOException) { known = null; }
+        string? relative = known?.RelativePath;
+        if ((relative == null || !File.Exists(LibraryRoot.ImageFile(Root, relative))) && Directory.Exists(_images))
         {
-            try { Store.Register(image); }
-            catch (IOException) { /* Still display verified files with a read-only index. */ }
+            // Old names encode the first 128 hash bits. New names carry the full independent id.
+            string prefix = id.ToString("N");
+            var matches = Directory.EnumerateFiles(_images, prefix + "*", LibraryRoot.Subtree).Where(Supports)
+                .Where(path => Path.GetFileNameWithoutExtension(path).Split('~')[0].Length is 64 or 97).Take(2).ToArray();
+            if (matches.Length == 1) relative = Path.GetRelativePath(Root, matches[0]);
+        }
+        if (relative == null) throw new FileNotFoundException("找不到图片资源。");
+        using var input = Open(LibraryRoot.ImageFile(Root, relative));
+        var image = Inspect(input, id, known?.Name ?? "");
+        string stored = Path.GetFileNameWithoutExtension(relative).Split('~')[0] + Path.GetExtension(relative);
+        bool legacy = image.Checksum.StartsWith(id.ToString("N"), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(stored, image.Checksum + image.Extension, StringComparison.OrdinalIgnoreCase);
+        if ((!legacy && !string.Equals(stored, Path.GetFileName(image.RelativePath), StringComparison.OrdinalIgnoreCase)) ||
+            (known != null && image.Checksum != known.Checksum)) throw new InvalidDataException("图片资源校验失败。");
+        var bitmap = Decode(input, image, level);
+        if (known != null && known.RelativePath != relative)
+        {
+            try { Store.RepairPath(known, relative); }
+            catch (IOException) { /* The verified copy remains usable in a read-only library. */ }
+        }
+        if (known == null)
+        {
+            try { Store.Register(image with { RelativePath = relative }); }
+            catch (IOException) { /* A verified file can still be displayed with a read-only index. */ }
         }
         return bitmap;
     }

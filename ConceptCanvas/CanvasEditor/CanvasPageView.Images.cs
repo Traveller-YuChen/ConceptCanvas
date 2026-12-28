@@ -37,7 +37,25 @@ internal sealed class ImageElementView : CanvasElementView
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         Grip.SetResourceReference(BackgroundProperty, "Brush.TabHighlight");
         Child = new Grid { Children = { _image, _hint, Grip } };
-        Unloaded += (_, _) => Release();
+        Loaded += (_, _) => ResourceManager.Shared.Replaced += Replaced;
+        Unloaded += (_, _) =>
+        {
+            ResourceManager.Shared.Replaced -= Replaced;
+            Release();
+        };
+    }
+
+    private void Replaced(Guid id)
+    {
+        if (id != Model.ResourceId) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            int level = _level;
+            Release();
+            if (!IsLoaded || level == 0) return;
+            _level = level;
+            _pending = ShowLevelAsync(level, ++_request);
+        });
     }
 
     internal void Release()
@@ -176,9 +194,15 @@ public partial class CanvasPageView
         !RelationPanel.IsVisible && (e.AllowedEffects & DragDropEffects.Copy) != 0 &&
         e.Data.GetDataPresent(DataFormats.FileDrop);
 
+    private bool CanInsert(ResourceDrag item) => IsLoaded && !Importing && _drag == null &&
+        !RelationPanel.IsVisible && (item.Image != null ||
+            (item.Table != null && Camera.Matrix.M11 >= TableInteractionScale));
+
     private void DragFiles(object sender, DragEventArgs e)
     {
-        e.Effects = AcceptFiles(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        bool allowed = ResourceDrag.Read(e.Data) is { } item
+            ? CanInsert(item) && e.AllowedEffects.HasFlag(DragDropEffects.Copy) : AcceptFiles(e);
+        e.Effects = allowed ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -186,9 +210,46 @@ public partial class CanvasPageView
     {
         e.Handled = true;
         e.Effects = DragDropEffects.None;
+        if (ResourceDrag.Read(e.Data) is { } item)
+        {
+            if (e.AllowedEffects.HasFlag(DragDropEffects.Copy) && PlaceResource(item, e.GetPosition(Viewport)))
+                e.Effects = DragDropEffects.Copy;
+            return;
+        }
         if (!AcceptFiles(e) || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
         e.Effects = DragDropEffects.Copy;
         await ImportImagesAsync(paths, e.GetPosition(Viewport));
+    }
+
+    internal bool InsertResource(ImageResource? image) =>
+        PlaceResource(new ResourceDrag(image, image == null ? ResourcesForTables.TableCopy() : null), null);
+
+    internal bool PlaceResource(ResourceDrag item, Point? position)
+    {
+        if (!CanInsert(item)) return false;
+        CancelPlacement();
+        var center = Camera.Inverse!.Transform(position ?? ViewCenter);
+        if (item.Image is { } image)
+        {
+            FinishEditing();
+            AddImage(image, center);
+            ResourceManager.Shared.RememberUse(image.Id);
+        }
+        else PlaceTable(item.Table!, position == null ? null : center);
+        return true;
+    }
+
+    private void AddImage(ImageResource resource, Point center)
+    {
+        double ratio = 320d / Math.Max(resource.Width, resource.Height);
+        double width = resource.Width * ratio, height = resource.Height * ratio;
+        var model = new CanvasImage { ResourceId = resource.Id, Width = width, Height = height,
+            X = center.X - width / 2, Y = center.Y - height / 2 };
+        Page.AddElement(model);
+        var card = AddCard(model);
+        if (IsLoaded && _drag == null && _editor == null && !RelationPanel.IsVisible) SelectElement(card);
+        UpdateElementCount();
+        RefreshImages();
     }
 
     internal async Task<bool> ImportImagesAsync(string[] paths, Point position)
@@ -210,15 +271,7 @@ public partial class CanvasPageView
                 {
                     var resource = await ResourceManager.Shared.ImportAsync(paths[i]);
                     if (owner.Closed || DataContext != owner) return false;
-                    double ratio = 320d / Math.Max(resource.Width, resource.Height);
-                    double width = resource.Width * ratio, height = resource.Height * ratio;
-                    var model = new CanvasImage { ResourceId = resource.Id, Width = width, Height = height,
-                        X = center.X - width / 2, Y = center.Y - height / 2 };
-                    owner.AddElement(model);
-                    var card = AddCard(model);
-                    if (IsLoaded && _drag == null && _editor == null && !RelationPanel.IsVisible) SelectElement(card);
-                    UpdateElementCount();
-                    RefreshImages();
+                    AddImage(resource, center);
                     center.Offset(shift, shift);
                 }
                 catch (Exception ex) { failures.Add(Path.GetFileName(paths[i]) + " · " + ex.Message); }

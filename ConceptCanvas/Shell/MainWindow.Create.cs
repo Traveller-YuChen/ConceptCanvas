@@ -187,7 +187,7 @@ public partial class MainWindow
             StringComparison.OrdinalIgnoreCase); dir = dir.Parent!)
             if (dir.Parent == null || dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 throw new IOException("目录已变化，请重新打开。");
-        if (IsBin(path) || Directory.Exists(path) || File.Exists(path) || _viewModel.TabManager.Tabs.Any(tab =>
+        if (IsBin(path) || Directory.Exists(path) || File.Exists(path) || _viewModel.Navigation.OpenPages.Any(tab =>
             _viewModel.PageManager.TryGetState(tab.PageId, out var state) &&
             string.Equals(state?.Path, path, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("名称已被使用，请换一个。");

@@ -35,6 +35,18 @@ namespace ConceptCanvas.Tabs
             Select(tab);
         }
 
+        internal void Restore(TabItemModel tab, int index)
+        {
+            if (tab.IsPinned)
+            {
+                Tabs.Insert(Math.Clamp(index, 0, _pinnedCount), tab);
+                _pinnedCount++;
+                OnPropertyChanged(nameof(PinnedCount));
+            }
+            else Tabs.Insert(Math.Clamp(index, _pinnedCount, Tabs.Count), tab);
+            Select(tab);
+        }
+
         public void Remove(TabItemModel tab)
         {
             int index = Tabs.IndexOf(tab);

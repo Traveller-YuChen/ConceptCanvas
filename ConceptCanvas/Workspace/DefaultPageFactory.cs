@@ -14,12 +14,13 @@ namespace ConceptCanvas.Workspace
                 PageType.startPage => new StartPageController(pageId, state, new StartPageView(), new StartPageDataSource()),
                 PageType.text => new TextPageController(pageId, state, new TextPageView(), new TextPageDataSource(), options),
                 PageType.canvas => new CanvasPageController(pageId, state, new CanvasPageView()),
+                PageType.resourceManager => new ResourceManagement.ResourcePageController(pageId, state),
                 _ => new StartPageController(
                     pageId,
                     state,
                     new StartPageView(),
                     new StartPageDataSource(
-                        title: definition == PageDefinition.ResourceManager ? "资源管理器 · 预览" : $"{definition.Type} · 预览",
+                        title: $"{definition.Type} · 预览",
                         description: "此页面仍在开发中。你可以先新建文本或打开本地文件。"))
             };
             ((FrameworkElement)controller.View).DataContext = controller;

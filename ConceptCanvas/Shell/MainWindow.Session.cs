@@ -12,7 +12,11 @@ public partial class MainWindow
 {
     // A null path represents the unique home tab. Never serialize document bodies.
     private sealed record SessionTab(string? Path, bool Pinned);
-    private sealed record Session(int Version, string? Folder, bool ShowFolder, SessionTab[] Tabs, int Active);
+    private sealed record Session(int Version, string? Folder, bool ShowFolder, SessionTab[] Tabs, int Active)
+    {
+        public double LeftWidth { get; init; } = DefaultLeft;
+        public double RightWidth { get; init; } = DefaultRight;
+    }
     // A portable build can be launched from a shortcut with a different working directory.
     internal static string SessionPath { get; } = Path.Combine(
         File.Exists(Path.Combine(WorkplaceLayout.ProjectRoot, "ConceptCanvas.csproj"))
@@ -23,7 +27,7 @@ public partial class MainWindow
     {
         var tabs = new List<SessionTab>();
         int active = -1;
-        foreach (var tab in _viewModel.TabManager.Tabs)
+        foreach (var tab in _viewModel.Navigation.OpenPages)
         {
             string? path = null;
             if (tab.Definition.Type != PageType.startPage)
@@ -39,7 +43,8 @@ public partial class MainWindow
             if (tab == _viewModel.TabManager.SelectedItem) active = tabs.Count;
             tabs.Add(new(path, tab.IsPinned));
         }
-        var session = new Session(1, _folder, FolderPanel.Visibility == Visibility.Visible, tabs.ToArray(), active);
+        var session = new Session(1, _folder, FolderPanel.Visibility == Visibility.Visible, tabs.ToArray(), active)
+        { LeftWidth = _leftWidth, RightWidth = _rightWidth };
         string temp = SessionPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -86,6 +91,8 @@ public partial class MainWindow
             return;
         }
 
+        if (session.LeftWidth >= 126) _leftWidth = session.LeftWidth;
+        if (session.RightWidth >= 196) _rightWidth = session.RightWidth;
         var skipped = new List<string>();
         TabItemModel? active = null;
         IsEnabled = false;
@@ -98,7 +105,7 @@ public partial class MainWindow
                 {
                     if (!Path.IsPathFullyQualified(root)) throw new InvalidDataException();
                     await ReadFolderAsync(root, restoring: true);
-                    if (!session.ShowFolder) FolderPanel.Visibility = Visibility.Collapsed;
+                    if (!session.ShowFolder) ShowProject(false);
                 }
                 catch (Exception ex) when (IsUnavailable(ex)) { skipped.Add(root); }
             }

@@ -47,6 +47,21 @@ internal sealed class Sqlite : IDisposable
         finally { sqlite3_finalize(statement); }
     }
 
+    internal void Query(string sql, Action<Func<int, string>> read, params string[] values)
+    {
+        Check(sqlite3_prepare16_v2(_db, sql, -1, out var statement, IntPtr.Zero));
+        try
+        {
+            for (int i = 0; i < values.Length; i++)
+                Check(sqlite3_bind_text16(statement, i + 1, values[i], -1, new IntPtr(-1)));
+            int code;
+            while ((code = sqlite3_step(statement)) == 100)
+                read(index => Marshal.PtrToStringUni(sqlite3_column_text16(statement, index)) ?? "");
+            if (code != 101) Check(code);
+        }
+        finally { sqlite3_finalize(statement); }
+    }
+
     private void Check(int code)
     {
         if (code != 0) throw new IOException(_db == IntPtr.Zero ? "无法打开资源索引。" :

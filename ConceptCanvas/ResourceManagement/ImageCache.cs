@@ -4,7 +4,23 @@ namespace ConceptCanvas.ResourceManagement;
 
 internal sealed class ImageCache(Func<Guid, int, BitmapSource> decode, long budget = 256L * 1024 * 1024)
 {
-    private readonly record struct Key(Guid Id, int Size);
+    private readonly record struct Key(Guid Id, int Size, long Version);
+    private readonly Dictionary<Guid, long> _versions = [];
+
+    internal void Invalidate(Guid id)
+    {
+        lock (_ready)
+        {
+            _versions[id] = _versions.GetValueOrDefault(id) + 1;
+            foreach (var key in _ready.Keys.Where(k => k.Id == id).ToArray())
+            {
+                var node = _ready[key];
+                _used -= node.Value.Bytes;
+                _recent.Remove(node);
+                _ready.Remove(key);
+            }
+        }
+    }
     private sealed record Entry(Key Key, BitmapSource Bitmap, long Bytes);
     private readonly Dictionary<Key, LinkedListNode<Entry>> _ready = new();
     private readonly LinkedList<Entry> _recent = new();
@@ -19,9 +35,9 @@ internal sealed class ImageCache(Func<Guid, int, BitmapSource> decode, long budg
 
     internal Task<BitmapSource> GetAsync(Guid id, double pixels)
     {
-        var key = new Key(id, Level(pixels));
         lock (_ready)
         {
+            var key = new Key(id, Level(pixels), _versions.GetValueOrDefault(id));
             if (_ready.TryGetValue(key, out var node))
             {
                 _recent.Remove(node);
@@ -42,6 +58,7 @@ internal sealed class ImageCache(Func<Guid, int, BitmapSource> decode, long budg
             long bytes = (long)bitmap.PixelHeight * ((bitmap.PixelWidth * Math.Max(32, bitmap.Format.BitsPerPixel) + 31) / 32 * 4);
             lock (_ready)
             {
+                if (key.Version != _versions.GetValueOrDefault(key.Id)) return bitmap;
                 _ready[key] = _recent.AddFirst(new Entry(key, bitmap, bytes));
                 _used += bytes;
                 while (_used > budget && _recent.Last is { } last)

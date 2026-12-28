@@ -109,10 +109,12 @@
                      BorderThickness="0" ItemContainerStyle="{StaticResource PanelChoice}" AutomationProperties.Name="设置分类">
                 <ListBoxItem Content="标签栏" Padding="14,11"/>
                 <ListBoxItem Content="文本布局" Padding="14,11"/>
+                <ListBoxItem Content="工作区" Padding="14,11"/>
+                <ListBoxItem Content="资源管理器" Padding="14,11"/>
             </ListBox>
             <Border Grid.Row="1" Grid.Column="1" Width="1" Background="{DynamicResource Brush.TabStripBorder}"/>
 
-            <ScrollViewer Template="{StaticResource VerticalScrollTemplate}" Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="TextOptions" Template="{StaticResource VerticalScrollTemplate}" Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto"
                           DataContext="{x:Static pages:TextDisplaySettings.Current}">
                 <ScrollViewer.Style>
                     <Style TargetType="ScrollViewer">
@@ -154,14 +156,15 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <ScrollViewer Template="{StaticResource VerticalScrollTemplate}" Grid.Row="1"
+            <ScrollViewer x:Name="TabOptions" Template="{StaticResource VerticalScrollTemplate}" Grid.Row="1"
                           Grid.Column="2"
                           VerticalScrollBarVisibility="Auto">
                 <ScrollViewer.Style>
                     <Style TargetType="ScrollViewer">
+                        <Setter Property="Visibility" Value="Collapsed"/>
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=Sections}" Value="1">
-                                <Setter Property="Visibility" Value="Collapsed"/>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=Sections}" Value="0">
+                                <Setter Property="Visibility" Value="Visible"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -177,7 +180,7 @@
                                        Text="调整标签的排列方式、尺寸和间距。"
                                        Foreground="{DynamicResource Brush.TextSecondary}"/>
 
-                            <CheckBox Margin="0,14,0,0"
+                            <CheckBox Style="{StaticResource PanelCheck}" Margin="0,14,0,0"
                                       Content="启用多行标签栏"
                                       IsChecked="{Binding IsMultiLine, Mode=TwoWay}"
                                       Foreground="{DynamicResource Brush.TextPrimary}"/>
@@ -254,6 +257,59 @@
                     </Border>
 
 
+                </StackPanel>
+            </ScrollViewer>
+            <StackPanel x:Name="WorkspaceOptions" Grid.Row="1" Grid.Column="2" Margin="16,12">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=Sections}" Value="2">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="选中画布概念时" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="ExpandOption" Content="右栏收起时自动展开概念详情" IsChecked="{Binding ExpandDetails, Mode=TwoWay}"
+                          Margin="0,20,0,12" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="FollowOption" Content="右栏显示资源时自动切换到概念详情" IsChecked="{Binding FollowConcept, Mode=TwoWay}"
+                          Foreground="{DynamicResource Brush.TextPrimary}"/>
+            </StackPanel>
+            <ScrollViewer x:Name="ResourceOptions" Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto"
+                          Template="{StaticResource VerticalScrollTemplate}">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=Sections}" Value="3">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
+                <StackPanel Margin="16,12">
+                    <TextBlock Text="图片导入 · 内容重复时" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <ComboBox Style="{StaticResource PanelCombo}" x:Name="Independent" Margin="0,8,0,12" MinHeight="28" AutomationProperties.Name="内容重复处理">
+                        <ComboBoxItem Content="静默记录，保留独立副本"/>
+                        <ComboBoxItem Content="逐项询问"/>
+                        <ComboBoxItem Content="自动复用唯一匹配项，多候选时保留副本"/>
+                        <ComboBoxItem Content="关闭额外检测，仍检查唯一性"/>
+                    </ComboBox>
+                    <TextBlock Text="唯一性 · 默认按当前目录内的文件名检查" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <UniformGrid Columns="2" Margin="0,8,0,0">
+                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="GlobalContent" Content="全局库按内容唯一" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="GlobalDeep" Content="全局库包含下级" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectContent" Content="项目库按内容唯一" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectDeep" Content="项目库包含下级" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    </UniformGrid>
+                    <TextBlock Text="全局资源库" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
+                               Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBlock x:Name="LibraryPath" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <Button x:Name="PickLibrary" Click="SelectLibrary" Content="选择资源库…" Style="{StaticResource PanelAction}"
+                            HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    <TextBlock Text="重启生效。切换不会迁移文件，旧库图片可能暂时不可用。" TextWrapping="Wrap"
+                               Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

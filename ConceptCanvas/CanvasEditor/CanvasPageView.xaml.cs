@@ -25,13 +25,15 @@ public partial class CanvasPageView : UserControl
     public CanvasPageView()
     {
         InitializeComponent();
-        Details.ClosePanel.Click += ToggleDetails;
+        Details.BodyChanged += NodeBodyChanged;
+        Details.ReturnToCanvas += ReturnToCanvas;
         Loaded += RestoreCanvas;
         InitializeImages();
         SizeChanged += (_, _) =>
         {
-            DetailsColumn.MaxWidth = Math.Clamp(ActualWidth - 240, 200, 540);
             Coordinates.Visibility = ActualWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
+            CountLabel.Visibility = StatusDivider.Visibility = ActualWidth < 450 ? Visibility.Collapsed : Visibility.Visible;
+            CanvasTips.Visibility = ActualWidth < 560 ? Visibility.Collapsed : Visibility.Visible;
         };
         UpdateElementCount();
         _dots = ((DrawingBrush)Viewport.Background).Clone();
@@ -91,6 +93,7 @@ public partial class CanvasPageView : UserControl
             if (at < 0 && !node.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) return false;
             if (at >= 0) Details.ShowSource();
             SelectElement(card);
+            if (at >= 0) Host?.RequestDetails(this);
             UpdateLayout();
             center = card.Center;
             if (at >= 0)
@@ -135,7 +138,10 @@ public partial class CanvasPageView : UserControl
 
     private Point ViewCenter => new(Viewport.ActualWidth / 2, Viewport.ActualHeight / 2);
 
-    internal bool DetailsVisible => Details.Visibility == Visibility.Visible;
+    internal NodeDetails Details { get; } = new();
+    internal bool DetailsOpen { get; set; } = true;
+    internal bool DetailsVisible => DetailsOpen && Details.Visibility == Visibility.Visible;
+    private Shell.MainWindow? Host => Window.GetWindow(this) as Shell.MainWindow;
     internal void ZoomStep(int direction) => ZoomAt(ViewCenter, direction * 120);
     internal void ActualSize() => SetScale(ViewCenter, 1);
 
@@ -165,6 +171,8 @@ public partial class CanvasPageView : UserControl
         var matrix = Camera.Matrix;
         double factor = scale / matrix.M11;
         matrix.ScaleAt(factor, factor, pointer.X, pointer.Y);
+        // Preserve the exact requested scale at the 50% table editing boundary.
+        matrix.M11 = matrix.M22 = scale;
         ApplyCamera(matrix);
     }
 
@@ -411,7 +419,7 @@ public partial class CanvasPageView : UserControl
         }
         _selected = card;
         Details.ShowElement(card?.Element);
-        if (card is ConceptNodeView && !DetailsVisible) TogglePanel();
+        if (card is ConceptNodeView && !DetailsVisible) Host?.RequestDetails(this, automatic: true);
         UpdateElementCount();
         if (card == null) return;
         if (card is ImageElementView image) image.Grip.Visibility = Visibility.Visible;
@@ -453,17 +461,9 @@ public partial class CanvasPageView : UserControl
         concept.ShowTitle();
     }
 
-    private GridLength _detailsWidth;
-
-    private void ToggleDetails(object sender, RoutedEventArgs e) => TogglePanel();
-
     internal void TogglePanel()
     {
-        bool opening = Details.Visibility == Visibility.Collapsed;
-        if (!opening) _detailsWidth = DetailsColumn.Width;
-        DetailsColumn.MinWidth = opening ? 200 : 0;
-        DetailsColumn.Width = opening ? _detailsWidth : new GridLength(0);
-        Details.Visibility = DetailsGrip.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+        Host?.RequestDetails(this, toggle: true);
         Viewport.Focus();
     }
 

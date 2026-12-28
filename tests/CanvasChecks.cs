@@ -156,6 +156,10 @@ internal static class CanvasChecks
         Wait(w.ReadFolderAsync(root));
         var tree = w.FolderTree;
         Require(tree.Items.Count == 4 && w.FolderPanel.IsVisible, "目录过滤错误");
+        w.ProjectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!w.FolderPanel.IsVisible, "项目按钮未收起文件树");
+        w.ProjectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(w.FolderPanel.IsVisible && tree.Items.Count == 4, "项目按钮未还原文件树");
         var people = tree.Items.Cast<TreeViewItem>().Single(i => Equals(i.ToolTip, a));
         Enter(people);
         while (people.Items.Count == 0 || ((TreeViewItem)people.Items[0]).Tag == null) Tick();
@@ -258,11 +262,93 @@ internal static class CanvasChecks
         Require(details.Reader.IsVisible && !body.IsVisible && ReadBody().Contains("守塔人") &&
             !ReadBody().Contains("**") && model.SaveStatus == "未保存", "节点未显示最新正文");
         if (Environment.GetEnvironmentVariable("CC_NODE") is string nodeImage) Snapshot(nodeImage);
-        var oldWidth = view.DetailsColumn.Width;
-        view.DetailsColumn.Width = new GridLength(200);
-        Tick();
+        void Resize(System.Windows.Controls.Primitives.Thumb grip, double delta)
+        {
+            grip.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(delta, 0)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragDeltaEvent });
+            Tick();
+            w.UpdateLayout();
+        }
+        double originalRight = w.RightRail.ActualWidth;
+        Resize(w.RightGrip, originalRight - 200);
+        Require(Math.Abs(w.RightRail.ActualWidth - 200) < 2, "右侧分隔线未调整宽度");
         if (Environment.GetEnvironmentVariable("CC_NODE_NARROW") is string narrowNode) Snapshot(narrowNode);
-        view.DetailsColumn.Width = oldWidth;
+        Resize(w.RightGrip, 200 - originalRight);
+        double originalLeft = w.LeftRail.ActualWidth;
+        Resize(w.LeftGrip, 35);
+        Require(w.LeftRail.ActualWidth > originalLeft && w.CurrentPageHost.ActualWidth >= 240, "左侧分隔线无效");
+        Click(w.LibraryButton);
+        Tick();
+        Require(w.LeftLibrary.IsVisible && !w.FolderPanel.IsVisible, "资源未切换到左侧");
+        Click(w.ProjectButton);
+        Tick();
+        Require(w.FolderPanel.IsVisible && !w.LeftLibrary.IsVisible && w.Query.Text == "商会" &&
+            Math.Abs(w.LeftRail.ActualWidth - originalLeft - 35) < 2, "切换工具丢失宽度或查询");
+        Resize(w.LeftGrip, -35);
+        Wait(w.MoveResourceAsync(MainWindow.HostPosition.Right));
+        Require(w.RightHost.IsVisible && !details.IsVisible && w.DetailsTab.IsVisible, "资源与详情未共用右栏");
+        w.RequestDetails(view, automatic: true);
+        Require(w.RightHost.IsVisible, "自动切换默认值错误");
+        var options = new SettingsWindow(w.MainTabStrip) { Owner = w, Opacity = 0 };
+        options.Show();
+        options.Sections.SelectedIndex = 2;
+        Tick();
+        Require(options.WorkspaceOptions.IsVisible && options.ExpandOption.IsChecked == true &&
+            options.FollowOption.IsChecked == false, "工作区设置初始值错误");
+        options.FollowOption.IsChecked = true;
+        Tick();
+        Require(w.FollowConcept, "设置面板未更新详情跟随选项");
+        options.FollowOption.IsChecked = false;
+        options.ExpandOption.IsChecked = false;
+        Tick();
+        Require(!w.FollowConcept && !w.ExpandDetails, "工作区设置未即时生效");
+        options.Sections.SelectedIndex = 3;
+        Tick();
+        Require(options.Independent.IsVisible && options.LibraryPath.IsVisible && !options.WorkspaceOptions.IsVisible,
+            "资源设置未独立归类");
+        options.LibraryPath.Text = new string('测', 520);
+        Tick();
+        Require(options.ResourceOptions.ScrollableHeight > 0, "长路径设置页无法滚动");
+        options.ResourceOptions.ScrollToEnd();
+        Tick();
+        Require(options.ResourceOptions.VerticalOffset > 0 &&
+            options.PickLibrary.TranslatePoint(new System.Windows.Point(0, options.PickLibrary.ActualHeight), options).Y < options.ActualHeight,
+            "长路径遮挡资源库选择按钮");
+        options.Independent.IsDropDownOpen = true;
+        Tick();
+        Require(options.Independent.ItemContainerGenerator.ContainerFromIndex(0) is ComboBoxItem { IsVisible: true } row &&
+            row.Style == options.FindResource("PanelComboRow"), "主题下拉框未显示选项");
+        options.Independent.IsDropDownOpen = false;
+        Console.WriteLine("PASS  资源设置长路径滚动与主题下拉选项");
+        FrameworkElement[] sections = [options.TabOptions, options.TextOptions, options.WorkspaceOptions, options.ResourceOptions];
+        foreach (int index in new[] { 0, 3, 1, 3, 2, 3, 0 })
+        {
+            options.Sections.SelectedIndex = index;
+            Tick();
+            Require(sections[index].IsVisible && sections.Count(s => s.IsVisible) == 1, $"设置分类 {index} 显示异常或存在叠页");
+        }
+        Console.WriteLine("PASS  设置四个分类反复切换时仅显示当前页");
+        options.Close();
+        w.FollowConcept = true;
+        w.RequestDetails(view, automatic: true);
+        Require(details.IsVisible && !w.RightHost.IsVisible, "切换详情设置未生效");
+        w.FollowConcept = false;
+        Click(w.LibraryTab);
+        Tick();
+        if (Environment.GetEnvironmentVariable("CC_RAIL") is string rail) Snapshot(rail);
+        Click(w.DetailsTab);
+        Require(details.IsVisible && details.Reading && body.Text == markdownBody, "切换工具丢失正文");
+        Click(w.LibraryTab);
+        Click(w.CloseRightButton);
+        Require(details.IsVisible && !w.LibraryTab.IsVisible, "关闭资源未回到详情");
+        Click(w.CloseRightButton);
+        w.ExpandDetails = false;
+        w.RequestDetails(view, automatic: true);
+        Require(!w.RightRail.IsVisible && !w.RightGrip.IsVisible, "最后一个工具关闭后未收起");
+        w.ExpandDetails = true;
+        w.RequestDetails(view, automatic: true);
+        Require(details.IsVisible, "未自动展开详情");
+        Console.WriteLine("PASS  左右分隔线、目录保留、右栏工具切换、自动跟随与正文状态");
         model.SaveTo(chart);
         Require(CanvasFile.Read(chart).Nodes.Single(n => n.Id == captain.Id).Body == markdownBody, "画布未保留 Markdown 源码");
         Click(details.Mode);
@@ -319,6 +405,21 @@ internal static class CanvasChecks
         settings.FontSize = oldSize + 2;
         Tick();
         Require(md.Reader.Document.FontSize == oldSize + 2, "阅读字号未同步");
+        var before = vm.TabManager.IndexOf(tab);
+        var split = w.DetachTextAsync(tab, w.PointToScreen(new System.Windows.Point(180, 90)));
+        Wait(split);
+        var separate = split.Result!;
+        Require(separate.IsVisible && separate.Host.Content == md && md.Reader.IsVisible &&
+            !vm.TabManager.Tabs.Contains(tab), "分离没有保留原阅读视图");
+        Wait(vm.OpenLocalFileAsync(first));
+        Require(!vm.TabManager.Tabs.Contains(tab) && vm.Navigation.OpenPages.Count(t => t == tab) == 1 &&
+            separate.Controller == text, "独立页重复打开");
+        Respond(dialog => dialog.Close());
+        separate.Close();
+        Require(separate.IsVisible && md.Reader.IsVisible, "取消关闭后丢失独立页");
+        Wait(w.DockTextAsync(separate));
+        Require(!separate.IsVisible && vm.TabManager.IndexOf(tab) == before && vm.CurrentPage == md &&
+            md.Reader.IsVisible, "停靠没有恢复原标签或阅读模式");
         settings.FontSize = oldSize;
         Tick();
         Click(md.Mode);
@@ -326,7 +427,12 @@ internal static class CanvasChecks
         md.Editor.Undo();
         Require(md.Editor.Text == original && text.Content == original, "阅读后撤销失败");
         Click(md.Mode);
+        split = w.DetachTextAsync(tab, w.PointToScreen(new System.Windows.Point(180, 90)));
+        Wait(split);
         Wait(w.JumpAsync(Find("旧址").Single()));
+        Require(md.Editor.IsVisible && md.Editor.SelectedText == "旧址", "未定位到独立窗口中的改动");
+        Wait(w.DockTextAsync(split.Result!));
+        Console.WriteLine("PASS  文本独立窗口、去重、取消关闭、阅读模式、撤销、搜索与停靠");
         Require(md.Editor.IsVisible && md.Editor.SelectedText == "旧址", "阅读模式下检索定位失败");
         Console.WriteLine("PASS  Markdown 排版、未保存内容、选区、撤销与搜索定位");
         Wait(w.JumpAsync(Find("旧港重开").Single()));
@@ -352,7 +458,10 @@ internal static class CanvasChecks
         ((FrameworkElement)w.Content).Height = w.MinHeight;
         Tick();
         w.UpdateLayout();
-        Require(w.CurrentPageHost.ActualWidth >= 440 && w.FolderPanel.ActualWidth < 218, "窄窗口目录过宽");
+        // Layout rounding at non-integral DPI can shift a boundary by one physical pixel.
+        double pixel = 1 / System.Windows.Media.VisualTreeHelper.GetDpi(w).DpiScaleX;
+        Require(w.CurrentPageHost.ActualWidth >= 240 - pixel && w.FolderPanel.ActualWidth >= 126 - pixel &&
+            w.CurrentPageHost.ActualWidth + w.LeftRail.ActualWidth + w.RightRail.ActualWidth <= w.MinWidth, "窄窗口目录过宽");
         if (Environment.GetEnvironmentVariable("CC_SMALL") is string small) Snapshot(small);
         Console.WriteLine("PASS 9/17  目录按 Enter 打开画布，重复打开切回原标签");
         Wait(Task.WhenAll(w.ReadFolderAsync(root), w.ReadFolderAsync(b)));
@@ -556,7 +665,11 @@ internal static class CanvasChecks
         Require(text.FilePath == changed && tab.Title == "新址.md", "重命名未同步");
         ((ConceptCanvas.TextEditor.TextPageView)vm.CurrentPage!).Editor.AppendText("重建");
         vm.TabManager.PinTab(tab);
-        w.FolderPanel.Visibility = Visibility.Collapsed;
+        if (!w.FolderPanel.IsVisible) Click(w.ProjectButton);
+        Tick();
+        Resize(w.LeftGrip, 24);
+        double savedLeft = w.LeftRail.ActualWidth;
+        Click(w.ProjectButton);
         Respond(dialog => Click(dialog.SaveButton));
         w.Close();
         Require(!w.IsVisible && !File.Exists(first) && File.ReadAllText(changed) == "灯塔旧址重建", "保存后未正常退出");
@@ -580,13 +693,23 @@ internal static class CanvasChecks
             restored.CurrentPage is ConceptCanvas.TextEditor.TextPageView currentText &&
             currentText.Editor.Text == "灯塔旧址重建", "恢复顺序、固定标签、当前页或文件内容错误");
         Require(Equals(again.FolderTitle.ToolTip, root) && !again.FolderPanel.IsVisible, "目录或收起状态未恢复");
+        Click(again.ProjectButton);
+        Tick();
+        Require(Math.Abs(again.LeftRail.ActualWidth - savedLeft) < 2, "重启后未恢复用户设置的栏宽");
+        Click(again.ProjectButton);
         string recorded = File.ReadAllText(MainWindow.SessionPath);
         ((ConceptCanvas.TextEditor.TextPageView)restored.CurrentPage!).Editor.AppendText("临时改动");
+        var pinned = restored.TabManager.SelectedItem!;
+        var floating = again.DetachTextAsync(pinned, again.PointToScreen(new System.Windows.Point(100, 80)));
+        Wait(floating);
         Respond(dialog => dialog.Close());
         again.Close();
+        Require(floating.Result!.IsVisible && pinned.IsPinned, "取消退出后独立页丢失");
         Require(again.IsVisible && recorded == File.ReadAllText(MainWindow.SessionPath), "取消退出覆盖原会话");
         Respond(dialog => Click(dialog.DiscardButton));
         again.Close();
+        Require(!floating.Result!.IsVisible && !restored.PageManager.TryGetController(pinned.PageId, out _),
+            "主窗口退出后未释放独立页");
         File.Move(changed, first);
         File.WriteAllText(chart, "{");
         var partial = Restart();
@@ -614,7 +737,28 @@ internal static class CanvasChecks
         fallback.Close();
         var emptyWindow = Restart();
         Require(!((MainWindowViewModel)emptyWindow.DataContext).TabManager.HasTabs, "主动清空标签后出现多余主页");
+        var single = (MainWindowViewModel)emptyWindow.DataContext;
+        Wait(single.OpenLocalFileAsync(first));
+        var only = single.TabManager.SelectedItem!;
+        single.TabManager.PinTab(only);
+        var last = emptyWindow.DetachTextAsync(only, emptyWindow.PointToScreen(new System.Windows.Point(90, 80)));
+        Wait(last);
+        Require(!single.TabManager.HasTabs && single.CurrentPage == null &&
+            single.Navigation.OpenPages.Single() == only, "移出最后一页后主窗口残留内容");
+        Require(emptyWindow.PreviewTextDock(emptyWindow.MainTabStrip.PointToScreen(new System.Windows.Point(10, 10))),
+            "空标签栏无法接收文本窗口");
+        emptyWindow.PreviewTextDock(null);
+        Wait(emptyWindow.DockTextAsync(last.Result!));
+        Require(single.TabManager.SelectedItem == only && only.IsPinned, "未恢复唯一固定标签");
+        last = emptyWindow.DetachTextAsync(only, emptyWindow.PointToScreen(new System.Windows.Point(90, 80)));
+        Wait(last);
+        last.Result!.Page.Editor.AppendText("独立保存");
+        Respond(dialog => Click(dialog.SaveButton));
+        last.Result.Close();
+        Require(File.ReadAllText(first).EndsWith("独立保存") && !single.Navigation.OpenPages.Any() &&
+            !single.PageManager.TryGetController(only.PageId, out _), "单独保存关闭未写入或释放");
         emptyWindow.Close();
+        Console.WriteLine("PASS  最后一个固定标签分离、空栏停靠与独立保存关闭");
         Console.WriteLine("PASS  会话恢复、固定顺序、当前页、目录显隐、失效路径与损坏记录");
     }
 

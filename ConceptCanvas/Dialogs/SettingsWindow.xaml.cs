@@ -1,3 +1,4 @@
+using ConceptCanvas.ResourceManagement;
 using ConceptCanvas.Tabs;
 using ConceptCanvas.TextEditor;
 using System.Windows;
@@ -11,6 +12,44 @@ namespace ConceptCanvas.Dialogs
         {
             InitializeComponent();
             DataContext = targetTabStrip;
+            var prefs = BrowserPreferences.Current;
+            Independent.SelectedIndex = Math.Clamp(prefs.DuplicateMode, 0, 3);
+            GlobalContent.IsChecked = prefs.GlobalContent;
+            GlobalDeep.IsChecked = prefs.GlobalDeep;
+            ProjectContent.IsChecked = prefs.ProjectContent;
+            ProjectDeep.IsChecked = prefs.ProjectDeep;
+            Independent.SelectionChanged += SaveImportSettings;
+            foreach (var option in new[] { GlobalContent, GlobalDeep, ProjectContent, ProjectDeep })
+                option.Click += SaveImportSettings;
+            PickLibrary.IsEnabled = !LibraryRoot.Overridden;
+            LibraryPath.Text = (LibraryRoot.Overridden ? "环境变量指定 " : "") + LibraryRoot.Resolve();
+            Loaded += (_, _) => WorkspaceOptions.DataContext = Owner;
+        }
+
+        private void SaveImportSettings(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                BrowserPreferences.Save(BrowserPreferences.Current with
+                {
+                    DuplicateMode = Independent.SelectedIndex,
+                    GlobalContent = GlobalContent.IsChecked == true, GlobalDeep = GlobalDeep.IsChecked == true,
+                    ProjectContent = ProjectContent.IsChecked == true, ProjectDeep = ProjectDeep.IsChecked == true
+                });
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存设置失败"); }
+        }
+
+        private void SelectLibrary(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择已有资源库或空目录（不迁移文件）" };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                LibraryRoot.Select(dialog.FolderName);
+                LibraryPath.Text = "下次启动使用 " + dialog.FolderName;
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "资源库不可用"); }
         }
 
         internal void ShowTextLayout() => Sections.SelectedIndex = 1;

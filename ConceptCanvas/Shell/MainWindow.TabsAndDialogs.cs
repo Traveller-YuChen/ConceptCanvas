@@ -110,6 +110,11 @@ namespace ConceptCanvas.Shell
         {
             try
             {
+                if (definition == PageDefinition.ResourceManager)
+                {
+                    await MoveResourceAsync(HostPosition.Tab);
+                    return;
+                }
                 var options = new PageOpenOptions
                 {
                     DisplayName = request.Title,

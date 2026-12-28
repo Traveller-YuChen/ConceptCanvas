@@ -25,16 +25,59 @@ namespace ConceptCanvas.Shell
             _viewModel.PropertyChanged += (_, change) =>
             {
                 if (change.PropertyName == nameof(MainWindowViewModel.CurrentPage))
+                {
+                    RefreshRails();
                     Dispatcher.InvokeAsync(HighlightFile);
+                }
             };
             MainTabStrip.Configure(_viewModel.TabManager, _viewModel.PageManager, _viewModel.Navigation);
             MainTabStrip.ConfirmClose = ConfirmTabClose;
+            MainTabStrip.ResourceDetached += DetachResource;
+            MainTabStrip.TextDetached += DetachText;
+            MainTabStrip.ResourcePreview += PreviewResourceTab;
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Escape && (CancelRailDrag() || MainTabStrip.CancelTabDrag()))
+                    e.Handled = true;
+            };
             MainTabStrip.OperationFailed += MainTabStrip_OperationFailed;
 
             Loaded += MainWindow_Loaded;
             Loaded += MainWindow_InitializeTabs;
 
             WorkplaceLayout.EnsureCreated();
+        }
+
+        private void ToggleProject(object sender, RoutedEventArgs e) => ToggleFolder();
+
+        internal ResourceManagement.ResourceWindow? ResourceTool { get; private set; }
+
+        private void ShowResourceWindow()
+        {
+            if (ResourceTool is { } existing)
+            {
+                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            try
+            {
+                var tool = new ResourceManagement.ResourceWindow { Owner = this, DataContext = _viewModel };
+                tool.Closed += (_, _) =>
+                {
+                    ResourceTool = null;
+                };
+                tool.PlaceBesideOwner();
+                tool.DockRequested += DockResource;
+                ResourceTool = tool;
+                tool.Show();
+            }
+            catch (Exception ex)
+            {
+                ResourceTool = null;
+                ShowOperationError("打开资源管理器", ex);
+            }
         }
 
         private async void MainWindow_InitializeTabs(object sender, RoutedEventArgs e)

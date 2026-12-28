@@ -83,6 +83,14 @@ namespace ConceptCanvas.Workspace
             CurrentPage = next.Controller.View;
         }
 
+        public async Task DeactivateCurrentAsync()
+        {
+            if (_currentPageId is Guid id && _pages.TryGetValue(id, out var entry))
+                await entry.Controller.DeactivateAsync();
+            _currentPageId = null;
+            CurrentPage = null;
+        }
+
         public async Task ReleaseAsync(Guid pageId)
         {
             if (!_pages.TryGetValue(pageId, out var entry))
@@ -90,12 +98,7 @@ namespace ConceptCanvas.Workspace
                 return;
             }
 
-            if (_currentPageId == pageId)
-            {
-                await entry.Controller.DeactivateAsync();
-                _currentPageId = null;
-                CurrentPage = null;
-            }
+            if (_currentPageId == pageId) await DeactivateCurrentAsync();
 
             await entry.Controller.DisposeAsync();
 

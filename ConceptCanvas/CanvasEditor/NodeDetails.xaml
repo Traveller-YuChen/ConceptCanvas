@@ -6,7 +6,7 @@
         <BooleanToVisibilityConverter x:Key="FocusVisible"/>
     </UserControl.Resources>
     <Border Background="{DynamicResource Brush.RightPanelBackground}" BorderThickness="1,0,0,0"
-            BorderBrush="{DynamicResource Brush.TabStripBorder}" Padding="18,16,12,12">
+            BorderBrush="{DynamicResource Brush.TabStripBorder}" Padding="12,6,10,12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -14,10 +14,6 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,5,12">
-                <Button x:Name="ClosePanel" DockPanel.Dock="Right" Content="×" Width="24" Height="24"
-                        Style="{StaticResource PanelAction}" FontSize="17" Padding="0"
-                        Foreground="{DynamicResource Brush.TextSecondary}" ToolTip="收起正文面板"
-                        AutomationProperties.Name="收起正文面板"/>
                 <Button x:Name="Mode" DockPanel.Dock="Right" Content="阅读" Click="SwitchMode"
                         Visibility="Collapsed" Style="{StaticResource PanelAction}" Padding="6,0"
                         Foreground="{DynamicResource Brush.TabHighlight}" ToolTip="切换正文阅读与编辑  Ctrl+E"/>

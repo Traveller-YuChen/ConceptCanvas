@@ -28,7 +28,7 @@ public partial class MainWindow
     private Dictionary<string, Source> OpenSources(string root)
     {
         var sources = new Dictionary<string, Source>(StringComparer.OrdinalIgnoreCase);
-        foreach (var tab in _viewModel.TabManager.Tabs)
+        foreach (var tab in _viewModel.Navigation.OpenPages)
         {
             var pages = _viewModel.PageManager;
             if (!pages.TryGetState(tab.PageId, out var state) || string.IsNullOrEmpty(state?.Path) ||
@@ -227,15 +227,18 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(() => {}, DispatcherPriority.Loaded);
             if (!Matches.Items.Contains(hit)) return;
             Matches.SelectedItem = hit;
-            var tab = _viewModel.TabManager.SelectedItem;
+            var detached = _textWindows.Values.FirstOrDefault(window =>
+                string.Equals(window.Controller.FilePath, hit.Path, StringComparison.OrdinalIgnoreCase));
+            var tab = detached?.Tab ?? _viewModel.TabManager.SelectedItem;
             if (tab == null || !_viewModel.PageManager.TryGetState(tab.PageId, out var state) ||
                 !string.Equals(state?.Path, hit.Path, StringComparison.OrdinalIgnoreCase)) return;
-            CurrentPageHost.UpdateLayout();
-            if (hit.Node is Guid id && CurrentPageHost.Content is CanvasPageView canvas)
+            object? target = detached?.Page ?? CurrentPageHost.Content;
+            if (target is FrameworkElement element) element.UpdateLayout();
+            if (hit.Node is Guid id && target is CanvasPageView canvas)
             {
                 if (canvas.Locate(id, hit.To, hit.Label, hit.Query, hit.FromType, hit.ToType)) return;
             }
-            else if (hit.Line > 0 && CurrentPageHost.Content is TextPageView view)
+            else if (hit.Line > 0 && target is TextPageView view)
             {
                 view.ShowSource();
                 var editor = view.Editor;

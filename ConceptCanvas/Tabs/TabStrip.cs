@@ -15,6 +15,14 @@ namespace ConceptCanvas.Tabs
     {
         private DateTime _suppressToolTipUntil = DateTime.MinValue;
         private TabPanel? _panel;
+        private TabItemModel? _textDrag;
+        internal event Action<TabItemModel, Point>? TextDetached;
+        private TabItemModel? _resourceDrag;
+        internal event Action<TabItemModel, Point>? ResourceDetached;
+        internal event Action<Point?>? ResourcePreview;
+
+        internal bool OutsideDetachThreshold(Point point) =>
+            point.Y < -12 || point.Y > ActualHeight + 12 || point.X < -12 || point.X > ActualWidth + 12;
         private bool _isConfigured;
         public TabPanel? Panel => _panel;
         public NavigationCoordinator? Navigation { get; private set; }
@@ -268,19 +276,40 @@ namespace ConceptCanvas.Tabs
                 return;
             }
 
+            if (_textDrag is { } text && OutsideDetachThreshold(e.GetPosition(this)))
+            {
+                var screen = PointToScreen(e.GetPosition(this));
+                EndDrag();
+                if (e.LeftButton == MouseButtonState.Pressed) TextDetached?.Invoke(text, screen);
+                return;
+            }
+            if (_resourceDrag != null && OutsideDetachThreshold(e.GetPosition(this)))
+            {
+                ResourcePreview?.Invoke(PointToScreen(e.GetPosition(this)));
+                Cursor = Cursors.Hand;
+                return;
+            }
+            if (_resourceDrag != null) { ResourcePreview?.Invoke(null); ClearValue(CursorProperty); }
             _panel.DragTo(e.GetPosition(_panel));
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonUp(e);
+            var resource = _resourceDrag;
+            var point = e.GetPosition(this);
+            var text = _textDrag;
+            bool detach = IsMouseCaptured && OutsideDetachThreshold(point);
             EndDrag();
+            if (!detach) return;
+            if (resource != null) ResourceDetached?.Invoke(resource, PointToScreen(point));
+            else if (text != null) TextDetached?.Invoke(text, PointToScreen(point));
         }
 
         protected override void OnMouseLeave(MouseEventArgs e)
         {
             base.OnMouseLeave(e);
-            EndDrag();
+            if ((_resourceDrag == null && _textDrag == null) || !IsMouseCaptured) EndDrag();
         }
 
         public bool HandleCtrlWheel(int delta)
@@ -314,7 +343,9 @@ namespace ConceptCanvas.Tabs
 
             Point panelPoint = TranslatePoint(pos, _panel);
             _panel.BeginDrag(tab, panelPoint);
-            CaptureMouse();
+            if (!CaptureMouse()) return;
+            if (tab.Definition == PageDefinition.ResourceManager) _resourceDrag = tab;
+            if (tab.Definition == PageDefinition.Text) _textDrag = tab;
         }
 
         internal void SelectTab(TabItemModel tab)
@@ -385,8 +416,18 @@ namespace ConceptCanvas.Tabs
             return Task.CompletedTask;
         }
 
+        internal bool CancelTabDrag()
+        {
+            if (_resourceDrag == null && _textDrag == null) return false;
+            EndDrag();
+            return true;
+        }
+
         private void EndDrag()
         {
+            if (_resourceDrag != null) { ResourcePreview?.Invoke(null); ClearValue(CursorProperty); }
+            _textDrag = null;
+            _resourceDrag = null;
             _panel?.EndDrag();
 
             if (IsMouseCaptured)
@@ -497,7 +538,7 @@ namespace ConceptCanvas.Tabs
             }
         }
 
-        private void EnsureSelectedTabVisible(TabItemModel selected)
+        internal void EnsureSelectedTabVisible(TabItemModel selected)
         {
             if (_panel == null) return;
 
@@ -505,7 +546,7 @@ namespace ConceptCanvas.Tabs
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                _panel?.EnsureTabVisible(selected);
+                if (SelectedItem == selected) _panel?.EnsureTabVisible(selected);
             }), DispatcherPriority.Loaded);
         }
     }

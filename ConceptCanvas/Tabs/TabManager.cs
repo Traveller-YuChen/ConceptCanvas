@@ -37,6 +37,8 @@ namespace ConceptCanvas.Tabs
             return tab;
         }
 
+        internal void Restore(TabItemModel tab, int index) => _list.Restore(tab, index);
+
         public void CloseTab(TabItemModel tab)
         {
             if (tab == null) return;

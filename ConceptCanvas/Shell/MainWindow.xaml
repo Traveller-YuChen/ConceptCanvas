@@ -109,12 +109,84 @@
                 <RowDefinition Height="Auto" MinHeight="40"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <DockPanel Grid.Row="1" SizeChanged="FitFolder">
-                <Border x:Name="FolderPanel" DockPanel.Dock="Left" Width="218" Visibility="Collapsed"
+            <DockPanel Grid.Row="1" x:Name="WorkspaceBody" SizeChanged="FitRails" ClipToBounds="True">
+                <DockPanel.Resources>
+                    <Style x:Key="RailGrip" TargetType="Thumb">
+                        <Setter Property="Width" Value="5"/>
+                        <Setter Property="Cursor" Value="SizeWE"/>
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="Background" Value="{DynamicResource Brush.WorkspaceBackground}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Border Background="{TemplateBinding Background}">
+                                        <Border Width="1" Background="{DynamicResource Brush.TabStripBorder}"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.TabHighlight}"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.TabHighlight}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                    <Style x:Key="RailTab" TargetType="Button" BasedOn="{StaticResource PanelAction}">
+                        <Setter Property="Padding" Value="7,2"/>
+                        <Style.Triggers>
+                            <Trigger Property="Tag" Value="active">
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.TabHighlight}"/>
+                                <Setter Property="Background" Value="{DynamicResource Brush.ButtonHoverBackground}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </DockPanel.Resources>
+                <StackPanel DockPanel.Dock="Left" Width="48" Background="{DynamicResource Brush.TopBarBackground}">
+                    <StackPanel.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource PanelAction}">
+                            <Setter Property="Padding" Value="0,7"/>
+                            <Setter Property="Margin" Value="3,4,3,0"/>
+                            <Style.Triggers>
+                                <Trigger Property="Tag" Value="{x:Static Visibility.Visible}">
+                                    <Setter Property="Background" Value="{DynamicResource Brush.ButtonHoverBackground}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.TabHighlight}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Resources>
+                    <Button x:Name="ProjectButton" Click="ToggleProject" AutomationProperties.Name="项目"
+                            ToolTip="项目 · 打开或收起文件树 (Ctrl+B)" Tag="{Binding Visibility, ElementName=FolderPanel}">
+                        <StackPanel>
+                            <Path Width="18" Height="18" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" Data="M1,15 L1,3 H7 L9,5 H17 V15 Z M1,7 H17"/>
+                            <TextBlock Text="项目" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="LibraryButton" Click="ToggleLibrary" AutomationProperties.Name="资源管理器" ToolTip="资源 · 在左栏打开或收起" Tag="{Binding Visibility, ElementName=LeftLibrary}">
+                        <StackPanel>
+                            <Path Width="18" Height="18" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" Data="M2,2 H7 V7 H2 Z M11,2 H16 V7 H11 Z M2,11 H7 V16 H2 Z M11,11 H16 V16 H11 Z"/>
+                            <TextBlock Text="资源" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Grid x:Name="LeftRail" DockPanel.Dock="Left" Visibility="Collapsed" ClipToBounds="True"
+                      Background="{DynamicResource Brush.LeftRailBackground}">
+                <Border x:Name="FolderPanel" Visibility="Collapsed"
                         Background="{DynamicResource Brush.LeftRailBackground}"
                         BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,0,1,0">
 
-                    <DockPanel Margin="8,10,6,8">
+                    <Grid>
+                    <StackPanel x:Name="EmptyProject" Margin="12,14">
+                        <DockPanel>
+                            <Button Content="×" DockPanel.Dock="Right" Click="HideFolder" Style="{StaticResource PanelAction}"/>
+                            <TextBlock Text="项目" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                        </DockPanel>
+                        <Button Margin="0,18,0,0" Content="打开文件夹…" Click="ChangeFolder" Style="{StaticResource PrimaryAction}"/>
+                    </StackPanel>
+                    <DockPanel x:Name="ProjectTree" Visibility="Collapsed" Margin="8,10,6,8">
                         <StackPanel DockPanel.Dock="Bottom" Margin="5,8,0,0">
                             <Button Style="{StaticResource PanelAction}" HorizontalAlignment="Left"
                                     Click="ChangeFolder" Content="切换文件夹…"/>
@@ -192,55 +264,48 @@
                                 </ContextMenu>
                             </TreeView.ContextMenu>
                             <TreeView.Resources>
-                                <Style TargetType="TreeViewItem">
-                                    <Setter Property="Padding" Value="4,6"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}"/>
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="TreeViewItem">
-                                                <StackPanel>
-                                                    <Border x:Name="Row" Background="Transparent" CornerRadius="5">
-                                                        <DockPanel>
-                                                            <ToggleButton x:Name="Arrow" Width="16" Focusable="False"
-                                                                IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-                                                                <ToggleButton.Template>
-                                                                    <ControlTemplate TargetType="ToggleButton">
-                                                                        <Border Background="Transparent">
-                                                                            <Path x:Name="Mark" Stroke="{DynamicResource Brush.TextSecondary}"
-                                                                                StrokeThickness="1.4" Data="M1,0 L5,4 L1,8" RenderTransformOrigin="0.5,0.5"
-                                                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                                        </Border>
-                                                                        <ControlTemplate.Triggers>
-                                                                            <Trigger Property="IsChecked" Value="True">
-                                                                                <Setter TargetName="Mark" Property="RenderTransform">
-                                                                                    <Setter.Value><RotateTransform Angle="90"/></Setter.Value>
-                                                                                </Setter>
-                                                                            </Trigger>
-                                                                        </ControlTemplate.Triggers>
-                                                                    </ControlTemplate>
-                                                                </ToggleButton.Template>
-                                                            </ToggleButton>
-                                                            <ContentPresenter x:Name="PART_Header" ContentSource="Header" Margin="{TemplateBinding Padding}"/>
-                                                        </DockPanel>
-                                                    </Border>
-                                                    <ItemsPresenter x:Name="Children" Margin="14,0,0,0"/>
-                                                </StackPanel>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsExpanded" Value="False"><Setter TargetName="Children" Property="Visibility" Value="Collapsed"/></Trigger>
-                                                    <Trigger Property="HasItems" Value="False"><Setter TargetName="Arrow" Property="Visibility" Value="Hidden"/></Trigger>
-                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.ButtonHoverBackground}"/></Trigger>
-                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Brush.ButtonPressedBackground}"/></Trigger>
-                                                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value="0.65"/></Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
+                                <Style TargetType="TreeViewItem" BasedOn="{StaticResource PanelTreeItem}"/>
                             </TreeView.Resources>
                         </TreeView>
                         </Grid>
                     </DockPanel>
+                    </Grid>
                 </Border>
+                    <DockPanel x:Name="LeftLibrary" Visibility="Collapsed">
+                        <DockPanel DockPanel.Dock="Top" Margin="8,5,4,5">
+                            <Button Content="×" Click="ToggleLibrary" DockPanel.Dock="Right" Style="{StaticResource PanelAction}"
+                                    ToolTip="收起资源" Width="26" Padding="0"/>
+                            <Button Content="⋯" DockPanel.Dock="Right" Click="ResourceMenu" ToolTip="移动资源管理器"
+                                    Style="{StaticResource PanelAction}" Width="26" Padding="0"/>
+                            <TextBlock Text="资源" Padding="5,5" Background="Transparent" Cursor="Hand"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"
+                                       ToolTip="拖动标题可停靠或分离" MouseLeftButtonDown="BeginRailDrag"/>
+                        </DockPanel>
+                        <ContentControl x:Name="LeftHost" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                    </DockPanel>
+                </Grid>
+                <Thumb x:Name="LeftGrip" DockPanel.Dock="Left" Style="{StaticResource RailGrip}"
+                       Visibility="{Binding Visibility, ElementName=LeftRail}" DragDelta="ResizeRail" MouseDoubleClick="ResetRail"/>
+                <DockPanel x:Name="RightRail" DockPanel.Dock="Right" Visibility="Collapsed" ClipToBounds="True"
+                           Background="{DynamicResource Brush.RightPanelBackground}">
+                    <DockPanel DockPanel.Dock="Top" Margin="6,5,4,5">
+                        <Button x:Name="CloseRightButton" Content="×" DockPanel.Dock="Right" Click="CloseRight" Style="{StaticResource PanelAction}"
+                                Width="26" Padding="0" ToolTip="关闭当前面板"/>
+                        <Button x:Name="RightMore" Content="⋯" DockPanel.Dock="Right" Click="ResourceMenu"
+                                ToolTip="移动资源管理器" Style="{StaticResource PanelAction}" Width="26" Padding="0"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="DetailsTab" Content="概念详情" Click="SelectDetails" Style="{StaticResource RailTab}"/>
+                            <Button x:Name="LibraryTab" Content="资源" PreviewMouseLeftButtonDown="BeginRailDrag"
+                                    Click="SelectLibrary" Style="{StaticResource RailTab}" ToolTip="拖动标签可停靠或分离"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Grid>
+                        <ContentControl x:Name="DetailsHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False"/>
+                        <ContentControl x:Name="RightHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False"/>
+                    </Grid>
+                </DockPanel>
+                <Thumb x:Name="RightGrip" DockPanel.Dock="Right" Style="{StaticResource RailGrip}"
+                       Visibility="{Binding Visibility, ElementName=RightRail}" DragDelta="ResizeRail" MouseDoubleClick="ResetRail"/>
                 <ContentControl x:Name="CurrentPageHost"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                             Panel.ZIndex="1"
@@ -262,6 +327,24 @@
                            MaxTabWidth="300"
                            TabHorizontalSpacing="2"
                            TabVerticalSpacing="2"/>
+            <Popup x:Name="FloatHint" PlacementTarget="{Binding ElementName=MainWindowRoot}" Placement="Relative"
+                   AllowsTransparency="True" StaysOpen="True" IsHitTestVisible="False">
+                <Border Padding="16,10" Opacity=".85" CornerRadius="6" Background="{DynamicResource Brush.TabHighlight}">
+                    <TextBlock Text="资源管理器 · 独立浮窗" Foreground="White"/>
+                </Border>
+            </Popup>
+            <Border x:Name="SideHint" Grid.Row="1" Panel.ZIndex="5" Visibility="Collapsed" IsHitTestVisible="False"
+                    Background="{DynamicResource Brush.ButtonHoverBackground}" Opacity=".82" BorderThickness="2"
+                    BorderBrush="{DynamicResource Brush.TabHighlight}">
+                <TextBlock x:Name="HintLabel" VerticalAlignment="Center" HorizontalAlignment="Center" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}"/>
+            </Border>
+            <Border x:Name="DockHint" IsHitTestVisible="False" Panel.ZIndex="5" Visibility="Collapsed"
+                    BorderBrush="{DynamicResource Brush.TabHighlight}" BorderThickness="2" CornerRadius="4">
+                <TextBlock Text="松开鼠标，停靠到标签栏" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" Padding="12,4" Foreground="White"
+                           Background="{DynamicResource Brush.TabHighlight}"/>
+            </Border>
         </Grid>
         <Border x:Name="SessionNotice" Grid.Row="1" Visibility="Collapsed" Panel.ZIndex="9"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="10,0,10,46"

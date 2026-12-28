@@ -156,7 +156,9 @@
                             Padding="{TemplateBinding Padding}"
                             CornerRadius="7"
                             SnapsToDevicePixels="True">
-                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420" Template="{DynamicResource VerticalScrollTemplate}">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </ScrollViewer>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
@@ -234,7 +236,9 @@
                                         CornerRadius="3"
                                         Padding="4"
                                         SnapsToDevicePixels="True">
-                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420" Template="{DynamicResource VerticalScrollTemplate}">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                                    </ScrollViewer>
                                 </Border>
                             </Popup>
                         </Grid>

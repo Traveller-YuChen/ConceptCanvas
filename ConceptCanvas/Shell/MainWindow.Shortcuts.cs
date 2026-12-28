@@ -75,7 +75,7 @@ public partial class MainWindow
         // Selection survives focus moving from the canvas to the window or tab strip.
         var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (key is Key.Delete or Key.Back && modifiers == ModifierKeys.None &&
-            !Guide.IsVisible && !FolderPanel.IsKeyboardFocusWithin && e.OriginalSource is not TextBoxBase &&
+            !Guide.IsVisible && !LeftRail.IsKeyboardFocusWithin && !RightRail.IsKeyboardFocusWithin && e.OriginalSource is not TextBoxBase &&
             CurrentPageHost.Content is CanvasPageView canvas && !canvas.Details.IsKeyboardFocusWithin)
         {
             e.Handled = canvas.TryDeleteSelection();
@@ -104,7 +104,7 @@ public partial class MainWindow
                 if (_folder == null) ChooseFolder(focusSearch: true);
                 else
                 {
-                    FolderPanel.Visibility = Visibility.Visible;
+                    ShowProject(true);
                     Query.Focus();
                     Query.SelectAll();
                 }
@@ -127,7 +127,9 @@ public partial class MainWindow
 
     private void ToggleRows() => MainTabStrip.IsMultiLine = !MainTabStrip.IsMultiLine;
 
-    private bool ConfirmTabClose(TabItemModel tab)
+    private bool ConfirmTabClose(TabItemModel tab) => ConfirmPageClose(tab, this);
+
+    internal bool ConfirmPageClose(TabItemModel tab, Window owner)
     {
         if (tab.Definition.Type == PageType.canvas &&
             _viewModel.PageManager.TryGetController(tab.PageId, out var controller) &&
@@ -144,7 +146,7 @@ public partial class MainWindow
             !_viewModel.PageManager.TryGetState(tab.PageId, out var state) ||
             state is not { IsSaved: false, LastModifiedTime: not null }) return true;
 
-        var dialog = new UnsavedChangesWindow(tab.Title, state.Path) { Owner = this };
+        var dialog = new UnsavedChangesWindow(tab.Title, state.Path) { Owner = owner };
         if (tab.Definition.Type == PageType.text)
         {
             // 退出时确认的可能是后台标签，必须按 PageId 保存。
@@ -160,7 +162,7 @@ public partial class MainWindow
     {
         base.OnClosing(e);
         if (e.Cancel) return;
-        foreach (var tab in _viewModel.TabManager.Tabs.ToArray())
+        foreach (var tab in _viewModel.Navigation.OpenPages.ToArray())
         {
             if (ConfirmTabClose(tab)) continue;
             e.Cancel = true;
@@ -168,6 +170,12 @@ public partial class MainWindow
         }
         if (SessionReady.IsCompletedSuccessfully && !_viewModel.Navigation.IsChangingPages)
             SaveSession();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        foreach (var window in _textWindows.Values.ToArray()) window.CloseAfterConfirmation();
+        base.OnClosed(e);
     }
 
     private bool IsTabBackground(MouseButtonEventArgs e)

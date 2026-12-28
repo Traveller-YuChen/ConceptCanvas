@@ -38,6 +38,13 @@ namespace ConceptCanvas.Tabs
             _infoPopupHost = new TabInfoPopupHost(this, InfoPanelOpenDelayMilliseconds, InfoPanelCloseDelayMilliseconds);
             _copyPathCommand = new RelayCommand(CopyCurrentPathToClipboard, CanCopyCurrentPath);
             Unloaded += OnControlUnloaded;
+            AllowDrop = true;
+            DragEnter += (_, e) =>
+            {
+                if (DataContext is TabItemModel { Definition.Type: PageType.canvas } tab &&
+                    ResourceManagement.ResourceDrag.Read(e.Data)?.Image != null)
+                    OwnerStrip?.SelectTab(tab);
+            };
         }
 
         #region State DP

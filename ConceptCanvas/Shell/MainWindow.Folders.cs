@@ -13,11 +13,6 @@ public partial class MainWindow
     private int _request;
     private record Entry(string Path, bool IsFolder);
 
-    private void FitFolder(object sender, SizeChangedEventArgs e)
-    {
-        FolderPanel.Width = Math.Clamp(e.NewSize.Width - 465, 130, 218);
-    }
-
     // 只同步已加载的目录，不为切换标签扫描磁盘。
     private void HighlightFile()
     {
@@ -58,8 +53,7 @@ public partial class MainWindow
 
     private void ToggleFolder()
     {
-        if (_folder == null) ChooseFolder();
-        else FolderPanel.Visibility = FolderPanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+        ShowProject(!FolderPanel.IsVisible);
     }
 
     private void HideFolder(object sender, RoutedEventArgs e) => ToggleFolder();
@@ -96,12 +90,15 @@ public partial class MainWindow
             ResetResults();
             Query.Clear();
             _folder = path;
+            _viewModel.SetProject(path);
             FolderTitle.Text = new DirectoryInfo(path).Name;
             FolderTitle.ToolTip = path;
             FolderTree.Items.Clear();
             Populate(FolderTree, entries);
             HighlightFile();
-            FolderPanel.Visibility = Visibility.Visible;
+            EmptyProject.Visibility = Visibility.Collapsed;
+            ProjectTree.Visibility = Visibility.Visible;
+            ShowProject(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

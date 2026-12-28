@@ -1,0 +1,28 @@
+<Window x:Class="ConceptCanvas.Shell.TextPageWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="{Binding Title}" WindowStartupLocation="Manual" WindowStyle="None"
+ Width="780" Height="580" MinWidth="400" MinHeight="260"
+ FontFamily="Microsoft YaHei UI" UseLayoutRounding="True"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="38" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+    <Border BorderBrush="{DynamicResource Brush.TabToggleBorder}" BorderThickness="1">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Height="38" Background="{DynamicResource Brush.TopBarBackground}">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,4,6,4"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource PanelAction}" Content="保存" ToolTip="保存 (Ctrl+S)" Click="SavePage"/>
+                    <Button Style="{StaticResource PanelAction}" Content="停靠" ToolTip="移回主标签栏" Click="DockPage"/>
+                    <Button Style="{StaticResource PanelAction}" Content="─" Width="36" ToolTip="最小化" Click="MinimizePage"/>
+                    <Button Style="{StaticResource PanelAction}" Content="□" Width="36" ToolTip="最大化或还原" Click="ToggleSize"/>
+                    <Button Style="{StaticResource PanelAction}" Content="×" Width="36" ToolTip="关闭 (Ctrl+W)" Click="ClosePage"/>
+                </StackPanel>
+                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" Margin="16,0,4,0"
+                           FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <ContentControl x:Name="Host" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        </DockPanel>
+    </Border>
+</Window>

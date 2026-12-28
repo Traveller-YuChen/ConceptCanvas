@@ -108,6 +108,7 @@ namespace ConceptCanvas.Shell
 
             if (CurrentPageHost != null && IsDescendantOf(source, CurrentPageHost))
             {
+                if (CurrentPageHost.Content is ResourceManagement.ResourcePageView) return false;
                 var selected = _viewModel.TabManager.SelectedItem;
                 if (selected?.Definition.Type == PageType.text &&
                     CurrentPageHost.Content is TextPageView)

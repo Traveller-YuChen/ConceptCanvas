@@ -1,0 +1,42 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.ImportHistoryWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Width="860" Height="560" MinWidth="520" MinHeight="320" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <DockPanel Margin="18">
+        <TextBlock DockPanel.Dock="Top" Text="导入批次" FontSize="16" FontWeight="SemiBold"/>
+        <ComboBox Style="{StaticResource PanelCombo}" DockPanel.Dock="Top" x:Name="Batches" SelectionChanged="Refresh" MinHeight="32" Margin="0,10"/>
+        <TextBlock DockPanel.Dock="Top" x:Name="Destination" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <CheckBox Style="{StaticResource PanelCheck}" DockPanel.Dock="Top" x:Name="Duplicates" Click="Refresh" Content="只看内容重复项，按校验值分组"
+                  Margin="0,0,0,10" Foreground="{DynamicResource Brush.TextPrimary}"/>
+        <ListBox ItemContainerStyle="{StaticResource PanelChoice}" x:Name="Results" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+            <ListBox.Template>
+                <ControlTemplate TargetType="ListBox">
+                    <ScrollViewer Template="{StaticResource VerticalScrollTemplate}" VerticalScrollBarVisibility="Auto" CanContentScroll="True">
+                        <ItemsPresenter/>
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ListBox.Template>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Border Padding="6,9" BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,0,0,1">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding Extra}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TabHighlight}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Extra}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>
