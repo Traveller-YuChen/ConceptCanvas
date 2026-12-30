@@ -107,8 +107,12 @@ internal sealed partial class ResourceStore
     {
         CheckFolder(source);
         CheckFolder(destination);
-        if (sourceProject != null && targetProject != sourceProject)
-            throw new IOException("请在全局库中定位原图后再操作。");
+        if (!copy && (sourceProject == null) != (targetProject == null))
+            throw new IOException("全局库和项目库之间只能复制。");
+        if (sourceProject != null && targetProject == null)
+            throw new IOException("项目原图副本需通过导入流程检查重复。");
+        if (sourceProject != null && targetProject != null && ProjectKey(sourceProject) == ProjectKey(targetProject))
+            sourceProject = targetProject;
         if (file == null && (source.Length == 0 || sourceProject == null && source == "images"))
             throw new IOException("不能移动资源库根目录。");
         if (rename != null) LibraryRoot.ValidateName(rename);
@@ -132,7 +136,7 @@ internal sealed partial class ResourceStore
                 !string.Equals(Path.GetDirectoryName(file.RelativePath)?.Replace('\\','/'), source, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("源目录已改变，请刷新。");
             if (targetProject != null)
-                TransferVirtual(db, targetProject, sourceProject != null, source, target, file, copy, rename);
+                TransferVirtual(db, targetProject, sourceProject, source, target, file, copy, rename);
             else if (file != null)
                 TransferFile(db, file, target, copy, rename, undo);
             else TransferDirectory(db, source, target, copy, undo);
@@ -159,10 +163,13 @@ internal sealed partial class ResourceStore
         return items;
     }
 
-    private void TransferVirtual(Sqlite db, string project, bool local, string source, string target,
+    private void TransferVirtual(Sqlite db, string project, string? sourceProject, string source, string target,
         ImageResource? image, bool copy, string? rename)
     {
         string pid = ProjectId(db, project);
+        bool local = sourceProject != null;
+        string origin = sourceProject == null || sourceProject == project ? pid :
+            db.Run("SELECT Id FROM Projects WHERE Root=?", ProjectKey(sourceProject)) ?? throw new IOException("原项目已失效。");
         var paths = VirtualFolders(db, pid);
         if (!local && image == null && !Directory.Exists(LibraryRoot.Managed(root, source)))
             throw new IOException("原文件夹不存在。");
@@ -178,31 +185,32 @@ internal sealed partial class ResourceStore
         {
             string id = image.Id.ToString("N");
             string alias = local ? db.Run("SELECT Alias FROM ProjectImages WHERE ProjectId=? AND ResourceId=? AND Folder=?",
-                pid, id, source) ?? throw new IOException("原引用已失效。") : "";
-            if (local && rename != null && source == target)
+                origin, id, source) ?? throw new IOException("原引用已失效。") : "";
+            if (local && origin == pid && rename != null && source == target)
             {
                 db.Run("UPDATE ProjectImages SET Alias=? WHERE ProjectId=? AND ResourceId=? AND Folder=?", rename, pid, id, source);
                 return;
             }
             Add(id, target, alias);
-            if (local) TransferNotes(db, pid, source, target, copy, id);
-            if (local && !copy) db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND ResourceId=? AND Folder=?", pid, id, source);
-            if (local) Remember(db, pid, source);
+            if (local) TransferNotes(db, origin, pid, source, target, copy, id);
+            if (local && !copy) db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND ResourceId=? AND Folder=?", origin, id, source);
+            if (local) Remember(db, origin, source);
         }
         else if (local)
         {
+            if (origin != pid) paths = VirtualFolders(db, origin);
             if (!paths.Contains(source)) throw new IOException("原目录已失效。");
-            if (!copy) MovePins(db, pid, source, target);
+            if (!copy) MovePins(db, origin, source, target, pid);
             foreach (string folder in paths.Where(p => Inside(p, source)))
             {
                 string next = target + folder[source.Length..];
                 Remember(db, pid, next);
-                TransferNotes(db, pid, folder, next, copy);
-                db.Run("INSERT INTO ProjectImages SELECT ProjectId,ResourceId,?,Alias FROM ProjectImages WHERE ProjectId=? AND Folder=?",
-                    next, pid, folder);
+                TransferNotes(db, origin, pid, folder, next, copy);
+                db.Run("INSERT INTO ProjectImages SELECT ?,ResourceId,?,Alias FROM ProjectImages WHERE ProjectId=? AND Folder=?",
+                    pid, next, origin, folder);
                 if (copy) continue;
-                db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND Folder=?", pid, folder);
-                db.Run("DELETE FROM ProjectFolders WHERE ProjectId=? AND Path=?", pid, folder);
+                db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND Folder=?", origin, folder);
+                db.Run("DELETE FROM ProjectFolders WHERE ProjectId=? AND Path=?", origin, folder);
             }
         }
         else

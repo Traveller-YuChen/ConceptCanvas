@@ -3,7 +3,7 @@ using System.IO;
 namespace ConceptCanvas.ResourceManagement;
 
 internal sealed record ImportItem(string Source, string Folder, string Result = "未执行", string Detail = "",
-    string Hash = "", string Match = "", string Resource = "", string MatchPath = "");
+    string Hash = "", string Match = "", string Resource = "", string MatchPath = "", string? OriginalName = null);
 internal sealed record ImportBatch(string Id, string Created, string Target)
 {
     internal List<ImportItem> Items { get; } = [];
@@ -65,8 +65,41 @@ internal sealed partial class ResourceManager
         }
     }
 
+    internal Task<ImportBatch> CopyOriginalsAsync(string project, (string Folder, Guid? Id)[] selection,
+        string destination, Func<ImportConflict, Decision> ask) =>
+        ImportBatchAsync(new([], null, destination, false, BrowserPreferences.Current), ask, CancellationToken.None,
+            prepared: () => ResolveOriginals(project, selection, destination));
+
+    private List<ImportItem> ResolveOriginals(string project, (string Folder, Guid? Id)[] selection, string destination)
+    {
+        var all = Store.ListImages(project);
+        var items = new List<ImportItem>();
+        foreach (var (source, imageId) in selection)
+        {
+            bool Subtree(string path) => path == source || path.StartsWith(source + "/", StringComparison.OrdinalIgnoreCase);
+            string Folder(string path) => source.Split('/')[^1] + path[source.Length..];
+            var images = all.Where(i => imageId == null ? Subtree(i.Folder) :
+                i.Id == imageId && i.Folder == source).ToArray();
+            if (imageId != null && images.Length == 0) throw new IOException("原引用已失效。");
+            if (imageId == null)
+            {
+                var paths = Store.Folders(project).Where(Subtree).OrderBy(p => p.Length).ToArray();
+                if (paths.Length == 0) throw new IOException("原目录已失效。");
+                foreach (var path in paths)
+                {
+                    string folder = Join(destination, Folder(path));
+                    Store.CreateFolder(null, Path.GetDirectoryName(folder)!.Replace('\\', '/'), Path.GetFileName(folder));
+                }
+            }
+            foreach (var image in images)
+                items.Add(new(LibraryRoot.ImageFile(Root, image.RelativePath), imageId == null ? Folder(image.Folder) : "",
+                    OriginalName: (image with { Alias = "" }).Caption));
+        }
+        return items;
+    }
+
     internal Task<ImportBatch> ImportBatchAsync(ImportPlan plan, Func<ImportConflict, Decision> ask,
-        CancellationToken token, Action<string>? progress = null) => Task.Run(() =>
+        CancellationToken token, Action<string>? progress = null, Func<List<ImportItem>>? prepared = null) => Task.Run(() =>
     {
         lock (_importGate)
         {
@@ -74,7 +107,7 @@ internal sealed partial class ResourceManager
             var batch = new ImportBatch(Guid.NewGuid().ToString("N"), now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
                 (plan.Project ?? Root) + " / " + plan.Folder);
             var staging = plan.Storage ?? FormattableString.Invariant($"images/Uncheck/{now:yyyyMMdd-HHmmss}-{batch.Id[..10]}");
-            batch.Items.AddRange(Expand(plan, token));
+            batch.Items.AddRange(prepared?.Invoke() ?? Expand(plan, token));
             Store.BeginImport(batch);
             var decisions = new Dictionary<string, Decision>();
             var global = Store.ListImages();
@@ -120,7 +153,7 @@ internal sealed partial class ResourceManager
         if (!Supports(item.Source) || File.GetAttributes(item.Source).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("仅导入非链接的 PNG、JPEG、BMP 图片。");
         using var input = Open(item.Source);
-        var incoming = Inspect(input, Guid.NewGuid(), Path.GetFileName(item.Source));
+        var incoming = Inspect(input, Guid.NewGuid(), item.OriginalName ?? Path.GetFileName(item.Source));
         Decode(input, incoming, 128);
         bool project = plan.Project != null;
         var settings = plan.Settings;

@@ -1,4 +1,3 @@
-using ConceptCanvas.ResourceManagement;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,8 +12,6 @@ public partial class CanvasPageView
     private readonly record struct CornerDrag(bool Left, bool Top, Point Start,
         double X, double Y, double Width, double Height);
     private CornerDrag? _corner;
-
-    private static ResourceManager ResourcesForTables => ResourceManager.Shared;
 
     private void PlaceTable(CanvasTable model, Point? location = null)
     {
@@ -74,10 +71,12 @@ public partial class CanvasPageView
         if (table != Table || MoveOnly(table) || _drag != null || RelationPanel.IsVisible) return;
         Viewport.Focus();
         table.Exit();
+        var before = table.Model.Copy();
         if (both ? table.Model.AppendBoth() : table.Model.ChangeAxis(column, index, insert))
         {
             table.Rebuild();
-            Page.MarkChanged();
+            string label = both ? "追加行列" : (insert ? "插入" : "删除") + $"第 {index + 1}" + (column ? " 列" : " 行");
+            RecordTableChange(table.Model, before, label);
         }
         else TableNotice("至少保留一行一列。上限为 30 行、12 列、200 格，宽高各 1600。");
         UpdateElementCount();
@@ -118,7 +117,7 @@ public partial class CanvasPageView
 
     private void CopyTable(TableElementView table)
     {
-        ResourcesForTables.CopyTable(table.Model);
+        CanvasClipboard.CopyTable(table.Model);
         TableNotice("表格已复制。在目标画布空白处单击，按 Ctrl+V 插入副本。");
     }
 
@@ -197,18 +196,21 @@ public partial class CanvasPageView
         table.Resize(d.column, d.index, d.size + (d.column ? delta.X : delta.Y));
     }
 
-    private void PasteCells(TableElementView table, string text)
+    private void PasteCells(TableElementView table, string text, bool single = false)
     {
+        table.CommitCell();
         int row = table.Row, col = table.Column;
-        if (!table.Model.Paste(row, col, text))
+        var before = table.Model.Copy();
+        if (!table.Model.Paste(row, col, text, single, out bool changed))
         {
             TableNotice("无法粘贴，请检查行列、整体尺寸和每格 500 字符上限。");
             return;
         }
+        if (!changed) return;
         table.Rebuild();
         table.Pick(row, col, false);
         Viewport.Focus();
-        Page.MarkChanged();
+        RecordTableChange(table.Model, before, "粘贴表格内容");
     }
 
     private bool TableKey(KeyEventArgs e)
@@ -220,7 +222,7 @@ public partial class CanvasPageView
         if (table?.Inside != true)
         {
             if (ctrl && e.Key == Key.C && table != null) { CopyTable(table); return true; }
-            if (ctrl && e.Key == Key.V && ResourcesForTables.TableCopy() is { } copy)
+            if (ctrl && e.Key == Key.V && CanvasClipboard.TableCopy() is { } copy)
             {
                 if (!e.IsRepeat)
                 {
@@ -250,10 +252,9 @@ public partial class CanvasPageView
         {
             try
             {
-                if (!Clipboard.ContainsText()) return true;
-                string text = Clipboard.GetText();
-                if (editing && !text.Contains('\t')) return false;
-                PasteCells(table, text);
+                if (!CanvasClipboard.ReadText(Clipboard.GetDataObject(), out var text, out bool single)) return true;
+                if (editing && (single || !text.Contains('\t'))) return false;
+                PasteCells(table, text, single);
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { TableNotice("剪贴板不可用，请重试。"); }
             return true;
@@ -265,14 +266,15 @@ public partial class CanvasPageView
             if (ctrl && e.Key is (Key.C or Key.X))
             {
                 if (table.Model.Cells[row][col].Length == 0) return true;
-                try { Clipboard.SetText(table.Model.Cells[row][col]); }
+                try { Clipboard.SetDataObject(CanvasClipboard.CellData(table.Model.Cells[row][col]), true); }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { TableNotice("剪贴板不可用，请重试。"); return true; }
                 if (e.Key == Key.C) return true;
             }
             if (table.Model.Cells[row][col].Length == 0) return true;
-            table.Model.Cells[row][col] = "";
+            var model = table.Model;
+            Page.ChangeText(model.Cells[row][col], "", value => model.Cells[row][col] = value, $"清空单元格 · 第 {row + 1} 行第 {col + 1} 列", model);
+            model.Cells[row][col] = "";
             table.Pick(row, col, false);
-            Page.MarkChanged();
         }
         else return false;
         if (table.Editor == null) Viewport.Focus();

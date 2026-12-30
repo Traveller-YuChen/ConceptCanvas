@@ -32,7 +32,7 @@ internal sealed class ImageElementView : CanvasElementView
         Width = image.Width;
         Height = image.Height;
         ClipToBounds = true;
-        ToolTip = "Ctrl + 滚轮调整图片大小";
+        ToolTip = "双击预览 · Ctrl + 滚轮调整图片大小";
         _hint.SetResourceReference(TextBlock.ForegroundProperty, "Brush.TextSecondary");
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         Grip.SetResourceReference(BackgroundProperty, "Brush.TabHighlight");
@@ -84,7 +84,7 @@ internal sealed class ImageElementView : CanvasElementView
             if (request != _request || Parent == null) return;
             _image.Source = bitmap;
             _hint.Text = "";
-            ToolTip = "Ctrl + 滚轮调整图片大小";
+            ToolTip = "双击预览 · Ctrl + 滚轮调整图片大小";
         }
         catch (Exception error)
         {
@@ -134,16 +134,35 @@ public partial class CanvasPageView
         if (source is not Visual || (source != Viewport && !Viewport.IsAncestorOf(source))) return;
         var image = (HitElement(source) ?? _selected) as ImageElementView;
         if (image == null) return;
-        double previous = image.Width;
+        var before = Geometry.Read(image.Model);
         image.ResizeImage(delta);
-        if (image.Width != previous) ImageResized(image);
+        if (image.Width == before.Width) return;
+        RecordGeometry(image.Model, before, wheel: true);
+        ImageResized(image);
+    }
+
+    internal async Task PreviewImageAsync(ImageElementView photo)
+    {
+        try
+        {
+            Guid id = photo.Model.ResourceId;
+            var image = await Task.Run(() => ResourceManager.Shared.Store.Find(id));
+            if (!IsLoaded || photo.Parent != World || Host is not { } owner) return;
+            if (image == null) throw new IOException("找不到原图，请在资源管理器中检查图片。");
+            new ImagePreviewWindow([image], image) { Owner = owner }.Show();
+        }
+        catch (Exception ex)
+        {
+            ImageStatus.Text = "无法预览 · " + ex.Message;
+            ImageStatus.ToolTip = ImageStatus.Text;
+            ImageNotice.Visibility = Visibility.Visible;
+        }
     }
 
     private void ImageResized(ImageElementView image)
     {
         // SizeChanged refreshes link endpoints once layout has applied the new bounds.
-        image.ToolTip = $"{image.Width:0} × {image.Height:0} · Ctrl + 滚轮调整大小";
-        Page.MarkChanged();
+        image.ToolTip = $"{image.Width:0} × {image.Height:0} · 双击预览 · Ctrl + 滚轮调整大小";
         RefreshImages();
     }
 
@@ -222,32 +241,44 @@ public partial class CanvasPageView
     }
 
     internal bool InsertResource(ImageResource? image) =>
-        PlaceResource(new ResourceDrag(image, image == null ? ResourcesForTables.TableCopy() : null), null);
+        PlaceResource(new ResourceDrag(image, image == null ? CanvasClipboard.TableCopy() : null), null);
 
     internal bool PlaceResource(ResourceDrag item, Point? position)
     {
+        if (item.Image is { } image) return InsertImages([image], position);
         if (!CanInsert(item)) return false;
         CancelPlacement();
-        var center = Camera.Inverse!.Transform(position ?? ViewCenter);
-        if (item.Image is { } image)
-        {
-            FinishEditing();
-            AddImage(image, center);
-            ResourceManager.Shared.RememberUse(image.Id);
-        }
-        else PlaceTable(item.Table!, position == null ? null : center);
+        PlaceTable(item.Table!, position == null ? null : Camera.Inverse!.Transform(position.Value));
         return true;
     }
 
-    private void AddImage(ImageResource resource, Point center)
+    internal bool InsertImages(IReadOnlyList<ImageResource> selection, Point? position = null)
     {
-        double ratio = 320d / Math.Max(resource.Width, resource.Height);
-        double width = resource.Width * ratio, height = resource.Height * ratio;
-        var model = new CanvasImage { ResourceId = resource.Id, Width = width, Height = height,
-            X = center.X - width / 2, Y = center.Y - height / 2 };
-        Page.AddElement(model);
-        var card = AddCard(model);
-        if (IsLoaded && _drag == null && _editor == null && !RelationPanel.IsVisible) SelectElement(card);
+        if (selection.Count == 0 || !CanInsert(new ResourceDrag(selection[0], null))) return false;
+        CancelPlacement();
+        FinishEditing();
+        Table?.CommitCell();
+        AddImages(selection, Camera.Inverse!.Transform(position ?? ViewCenter), 24 / Camera.Matrix.M11);
+        foreach (var image in selection) ResourceManager.Shared.RememberUse(image.Id);
+        return true;
+    }
+
+    private void AddImages(IReadOnlyList<ImageResource> resources, Point center, double shift)
+    {
+        var images = new List<CanvasImage>(resources.Count);
+        foreach (var resource in resources)
+        {
+            double ratio = 320d / Math.Max(resource.Width, resource.Height);
+            double width = resource.Width * ratio, height = resource.Height * ratio;
+            images.Add(new CanvasImage { ResourceId = resource.Id, Width = width, Height = height,
+                X = center.X - width / 2, Y = center.Y - height / 2 });
+            center.Offset(shift, shift);
+        }
+        Page.AddImages(images);
+        CanvasElementView? last = null;
+        foreach (var image in images) last = AddCard(image);
+        if (IsLoaded && _drag == null && _editor == null && Table?.Editor == null && !RelationPanel.IsVisible)
+            SelectElement(last);
         UpdateElementCount();
         RefreshImages();
     }
@@ -256,6 +287,8 @@ public partial class CanvasPageView
     {
         if (Importing || paths.Length == 0) return false;
         FinishEditing();
+        Table?.CommitCell();
+        var imported = new List<ImageResource>();
         var owner = Page;
         Point center = Camera.Inverse!.Transform(position);
         double shift = 24 / Camera.Matrix.M11;
@@ -271,12 +304,13 @@ public partial class CanvasPageView
                 {
                     var resource = await ResourceManager.Shared.ImportAsync(paths[i]);
                     if (owner.Closed || DataContext != owner) return false;
-                    AddImage(resource, center);
-                    center.Offset(shift, shift);
+                    imported.Add(resource);
                 }
                 catch (Exception ex) { failures.Add(Path.GetFileName(paths[i]) + " · " + ex.Message); }
             }
-            return failures.Count < paths.Length;
+            if (imported.Count == 0 || owner.Closed || DataContext != owner) return false;
+            AddImages(imported, center, shift);
+            return true;
         }
         finally
         {

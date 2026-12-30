@@ -2,7 +2,7 @@ using ConceptCanvas.Workspace;
 using ConceptCanvas.ResourceManagement;
 namespace ConceptCanvas.CanvasEditor;
 
-public sealed class CanvasPageController : PageControllerBase
+public sealed partial class CanvasPageController : PageControllerBase
 {
     public CanvasPageController(Guid pageId, PageState state, object view)
         : base(pageId, state, view, "CanvasPage") { }
@@ -45,7 +45,7 @@ public sealed class CanvasPageController : PageControllerBase
             throw new ArgumentException("请选择当前画布上的两个不同元素。");
         var edge = new CanvasEdge(from, to, label);
         _edges.Add(edge);
-        MarkChanged();
+        Record(() => _edges.Remove(edge), () => _edges.Add(edge), "创建关系 · " + label, [from, to]);
         return edge;
     }
 
@@ -72,6 +72,7 @@ public sealed class CanvasPageController : PageControllerBase
 
     public void SaveTo(string path)
     {
+        if (View is CanvasPageView canvas) canvas.PrepareSave();
         var (x, y, zoom) = CameraState;
         Guid id = FilePath.Length > 0 && !string.Equals(FilePath, path, StringComparison.OrdinalIgnoreCase)
             ? Guid.NewGuid() : CanvasId;
@@ -79,7 +80,7 @@ public sealed class CanvasPageController : PageControllerBase
         CanvasId = id;
         State.Path = path;
         UpdateIndex(false);
-        State.IsSaved = true;
+        StartSavedHistory();
         NotifyPropertyChanged(nameof(FilePath));
         NotifyPropertyChanged(nameof(SaveStatus));
     }
@@ -97,22 +98,49 @@ public sealed class CanvasPageController : PageControllerBase
         if (_elements.Any(e => e.Key == element.Key))
             throw new ArgumentException("当前画布中已有同类型同标识的元素。");
         _elements.Add(element);
-        MarkChanged();
+        Record(() => _elements.Remove(element), () => _elements.Add(element), element is CanvasBlockItem ? "添加概念" : "添加" + element.Caption, [element]);
+    }
+
+    internal void AddImages(IReadOnlyList<CanvasImage> images)
+    {
+        if (images.Count == 0) return;
+        if (images.Count == 1) { AddElement(images[0]); return; }
+        var keys = _elements.Select(e => e.Key).ToHashSet();
+        foreach (var image in images)
+        {
+            image.Validate();
+            if (!keys.Add(image.Key)) throw new ArgumentException("图片元素标识重复。");
+        }
+        CanvasElement[] added = [.. images];
+        int start = _elements.Count;
+        _elements.AddRange(added);
+        Record(() => _elements.RemoveRange(start, added.Length), () => _elements.AddRange(added),
+            $"添加 {added.Length} 张图片", added);
     }
 
     public void RemoveSelection(HashSet<CanvasElement> elements, HashSet<CanvasEdge> edges)
     {
-        _edges.RemoveAll(edge => edges.Contains(edge) || elements.Contains(edge.From) || elements.Contains(edge.To));
-        _elements.RemoveAll(elements.Contains);
-        MarkChanged();
+        var removed = Indexed(_elements, elements.Contains);
+        var links = Indexed(_edges, edge => edges.Contains(edge) || elements.Contains(edge.From) || elements.Contains(edge.To));
+        if (removed.Length + links.Length == 0) return;
+        void Delete()
+        {
+            for (int i = links.Length - 1; i >= 0; i--) _edges.RemoveAt(links[i].index);
+            for (int i = removed.Length - 1; i >= 0; i--) _elements.RemoveAt(removed[i].index);
+        }
+        Delete();
+        Record(() =>
+        {
+            foreach (var (item, index) in removed) _elements.Insert(index, item);
+            foreach (var (link, index) in links) _edges.Insert(index, link);
+        }, Delete, $"删除 {removed.Length} 个元素、{links.Length} 条关系",
+            removed.Length > 0 ? removed.Select(pair => pair.item).ToArray() :
+                links.SelectMany(pair => new[] { pair.item.From, pair.item.To }).Distinct().ToArray());
     }
 
-    public void MarkChanged()
-    {
-        State.LastModifiedTime = DateTime.Now;
-        bool saved = _elements.Count == 0 && FilePath.Length == 0;
-        if (saved == State.IsSaved) return;
-        State.IsSaved = saved;
-        NotifyPropertyChanged(nameof(SaveStatus));
-    }
+    private static (T item, int index)[] Indexed<T>(List<T> items, Func<T, bool> include) =>
+        items.Select((item, index) => (item, index)).Where(pair => include(pair.item)).ToArray();
+
+    // External changes without a reversible edit must not cross an existing history branch.
+    public void MarkChanged() => InvalidateHistory();
 }

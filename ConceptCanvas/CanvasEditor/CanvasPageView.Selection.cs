@@ -77,24 +77,17 @@ public partial class CanvasPageView
             edges += Links.Children.OfType<CanvasEdgeView>().Count(v => v.From == _selected || v.To == _selected);
         bool selected = elements + edges > 0 && _editor == null && RelationPanel.Visibility != Visibility.Visible;
         UpdateTableTools();
-        DeleteButton.Visibility = selected && Table?.Inside != true && !HasMoveOnlySelection ? Visibility.Visible : Visibility.Collapsed;
-        CanvasTips.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+        Totals.Text = $"{World.Children.Count} 个元素   {Links.Children.Count} 条关系";
         CountLabel.Text = (selected, elements, edges) switch
         {
-            (false, _, _) => $"{World.Children.Count} 个元素   {Links.Children.Count} 条关系",
+            (false, _, _) => "",
             (true, 0, _) => $"已选 {edges} 条关系",
             (true, _, 0) => $"已选 {elements} 个元素",
             _ => $"已选 {elements} 个元素   涉及 {edges} 条关系"
         };
-        if (selected && HasMoveOnlySelection) CountLabel.Text = "表格仅可移动，放大至 50% 后可操作";
-        else if (Table != null) CountLabel.Text = Table.Inside ? "Tab 切格 · Esc 退出" : "拖外框移动 · 双击编辑 · 右键增删行列";
+        if (selected && HasMoveOnlySelection) CountLabel.Text += " · 表格仅可移动";
+        else if (Table?.Inside == true) CountLabel.Text = "正在编辑表格";
         Hint.Visibility = World.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void DeleteClicked(object sender, RoutedEventArgs e)
-    {
-        if (_drag != null && Mouse.LeftButton == MouseButtonState.Released) EndDrag();
-        if (TryDeleteSelection()) Viewport.Focus();
     }
 
     internal bool TryDeleteSelection()

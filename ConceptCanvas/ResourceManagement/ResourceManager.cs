@@ -14,8 +14,6 @@ internal sealed record ImageResource(Guid Id, string Checksum, string Extension,
 
 internal sealed partial class ResourceManager
 {
-    // A session-local snapshot. Pasting always gives the canvas independent arrays and a new ID.
-    private CanvasEditor.CanvasTable? _table;
     internal event Action? ImagesChanged;
 
     internal Task MergeAsync(string batch, string hash, ResourceStore.MergeOption[] options, Guid keep) => Task.Run(() =>
@@ -35,12 +33,6 @@ internal sealed partial class ResourceManager
             { System.Diagnostics.Debug.WriteLine(ex); }
         }, TaskScheduler.Default);
     }
-
-    internal void CopyTable(CanvasEditor.CanvasTable table)
-    {
-        _table = table.Copy();
-    }
-    internal CanvasEditor.CanvasTable? TableCopy() => _table?.Copy();
 
     private const int MaxBytes = 32 * 1024 * 1024;
     private static readonly Lazy<ResourceManager> Instance = new(() => new ResourceManager(LibraryRoot.Resolve()));

@@ -14,7 +14,7 @@ internal sealed class TableElementView : CanvasElementView
     internal int Column { get; private set; }
     internal bool Inside => Row >= 0;
     internal TextBox? Editor { get; private set; }
-    internal event Action? Changed;
+    internal event Action<int, int, string, string>? CellChanged;
     private Border Current => (Border)Cells.Children[Row * Model.ColumnWidths.Length + Column];
 
     internal TableElementView(CanvasTable table) : base(table)
@@ -60,9 +60,24 @@ internal sealed class TableElementView : CanvasElementView
     internal void Exit()
     {
         if (!Inside) return;
+        var box = Editor;
         Editor = null;
+        if (box != null)
+        {
+            string previous = Model.Cells[Row][Column];
+            if (previous != box.Text)
+            {
+                Model.Cells[Row][Column] = box.Text;
+                CellChanged?.Invoke(Row, Column, previous, box.Text);
+            }
+        }
         Display(Current, Row, Column);
         Row = -1;
+    }
+
+    internal void CommitCell()
+    {
+        if (Editor != null) Pick(Row, Column, false);
     }
 
     internal ContextMenu CreateMenu() => new()
@@ -117,11 +132,14 @@ internal sealed class TableElementView : CanvasElementView
             Padding = new Thickness(5, 1, 5, 1), VerticalContentAlignment = VerticalAlignment.Center };
         box.SetResourceReference(StyleProperty, "TableCellEditor");
         box.ContextMenu = EditingMenu(box);
-        box.TextChanged += (_, _) =>
+        DataObject.AddCopyingHandler(box, (_, e) =>
         {
-            if (Editor != box || Model.Cells[row][column] == box.Text) return;
-            Model.Cells[row][column] = box.Text;
-            Changed?.Invoke();
+            if (!e.IsDragDrop) CanvasClipboard.MarkCell(e.DataObject);
+        });
+        // Keep the draft and its native undo stack in the editor until focus leaves.
+        box.LostKeyboardFocus += (_, _) =>
+        {
+            if (Editor == box && !box.ContextMenu.IsOpen) CommitCell();
         };
         Current.Child = Editor = box;
         box.Focus();
@@ -177,6 +195,5 @@ internal sealed class TableElementView : CanvasElementView
         if (!Model.Resize(column, index, length)) return;
         if (column) Cells.ColumnDefinitions[index].Width = new GridLength(Model.ColumnWidths[index]);
         else Cells.RowDefinitions[index].Height = new GridLength(Model.RowHeights[index]);
-        Changed?.Invoke();
     }
 }

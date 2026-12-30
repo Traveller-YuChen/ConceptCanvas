@@ -109,19 +109,19 @@ internal sealed partial class ResourceStore
         return $"{image.Extension.TrimStart('.').ToUpperInvariant()}  ·  {image.Width} × {image.Height}\n{file}\n已知引用  ·  {canvas} 个画布，{links} 处项目引用";
     }
 
-    private static void TransferNotes(Sqlite db, string pid, string source, string next, bool copy, string? id = null)
+    private static void TransferNotes(Sqlite db, string pid, string destinationId, string source, string next, bool copy, string? id = null)
     {
         EnsureCatalog(db);
         db.Run("""
-            INSERT INTO Annotations SELECT Scope,?,Id,Tags,Note FROM Annotations
+            INSERT INTO Annotations SELECT ?,?,Id,Tags,Note FROM Annotations
             WHERE Scope=? AND Folder=? AND (?='' OR Id=?)
-            """, next, pid, source, id ?? "", id ?? "");
+            """, destinationId, next, pid, source, id ?? "", id ?? "");
         if (!copy)
             db.Run("DELETE FROM Annotations WHERE Scope=? AND Folder=? AND (?='' OR Id=?)",
                 pid, source, id ?? "", id ?? "");
     }
 
-    private static void MovePins(Sqlite db, string scope, string source, string next)
+    private static void MovePins(Sqlite db, string scope, string source, string next, string? destinationId = null)
     {
         EnsureCatalog(db);
         var pins = new List<string>();
@@ -130,6 +130,6 @@ internal sealed partial class ResourceStore
             if (Inside(col(0), source)) pins.Add(col(0));
         }, scope);
         foreach (var pin in pins)
-            db.Run("UPDATE OR REPLACE PinnedFolders SET Path=? WHERE Scope=? AND Path=?", next + pin[source.Length..], scope, pin);
+            db.Run("UPDATE OR REPLACE PinnedFolders SET Scope=?,Path=? WHERE Scope=? AND Path=?", destinationId ?? scope, next + pin[source.Length..], scope, pin);
     }
 }

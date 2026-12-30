@@ -16,6 +16,7 @@ public partial class CanvasPageView : UserControl
     private MouseButton? _drag;
     private bool _panning;
     private bool _panMoved;
+    private ConceptNodeView? _pendingConceptClick;
     private Point _last;
     private bool _restored;
     private const double TableInteractionScale = 0.5;
@@ -25,16 +26,21 @@ public partial class CanvasPageView : UserControl
     public CanvasPageView()
     {
         InitializeComponent();
-        Details.BodyChanged += NodeBodyChanged;
+        Details.BodyChanged += (node, delta, separate) => Page.RecordBody(node, delta, separate);
+        Details.EndTyping += () => { if (DataContext is CanvasPageController page) page.BreakTyping(); };
+        Details.CanStepBody = (node, redo) => DataContext is CanvasPageController page && page.CanEditBody(node, redo);
+        Details.StepBody = (node, redo) => NavigateHistory(redo, node);
+        InitializeInteraction();
         Details.ReturnToCanvas += ReturnToCanvas;
         Loaded += RestoreCanvas;
         InitializeImages();
-        SizeChanged += (_, _) =>
+        ((Grid)Content).Children.Remove(RelationPanel);
+        Loaded += (_, _) =>
         {
-            Coordinates.Visibility = ActualWidth < 710 ? Visibility.Collapsed : Visibility.Visible;
-            CountLabel.Visibility = StatusDivider.Visibility = ActualWidth < 450 ? Visibility.Collapsed : Visibility.Visible;
-            CanvasTips.Visibility = ActualWidth < 560 ? Visibility.Collapsed : Visibility.Visible;
+            AlignViewport(this, EventArgs.Empty);
+            LayoutUpdated += AlignViewport;
         };
+        Unloaded += (_, _) => LayoutUpdated -= AlignViewport;
         UpdateElementCount();
         _dots = ((DrawingBrush)Viewport.Background).Clone();
         Viewport.Background = _dots;
@@ -42,8 +48,9 @@ public partial class CanvasPageView : UserControl
         {
             CancelPlacement();
             FinishEditing();
+            Table?.CommitCell();
             EndDrag();
-            CloseRelation();
+            if (_owner?.KeepRelationOnSwitch == false) CloseRelation();
         };
     }
 
@@ -51,6 +58,8 @@ public partial class CanvasPageView : UserControl
     {
         Loaded -= RestoreCanvas;
         _restored = true;
+        _reference = ViewCenter;
+        RememberFrame();
         if (Page.IndexWarning != null)
         {
             ImageNotice.Visibility = Visibility.Visible;
@@ -107,18 +116,47 @@ public partial class CanvasPageView : UserControl
                 if (line >= 0) body.ScrollToLine(line);
             }
         }
+        _reference = ViewCenter;
         var delta = ViewCenter - Camera.Transform(center);
         Pan(delta.X, delta.Y);
         return true;
     }
 
-    internal void CommitTitle() => FinishEditing();
-
-    private void ViewportChanged(object sender, SizeChangedEventArgs e)
+    internal void CommitTitle()
     {
-        // Keep the same world point in the center when the window changes size.
-        Pan((e.NewSize.Width - e.PreviousSize.Width) / 2,
-            (e.NewSize.Height - e.PreviousSize.Height) / 2);
+        if (_drag != null) EndDrag();
+        Table?.CommitCell();
+        FinishEditing();
+    }
+
+    // Keep the same point under the user's eyes when a side rail moves.
+    // Only a resize of the workspace itself shifts the reference by half its delta.
+    private Point _reference;
+    private double _left, _workspaceWidth, _height, _width;
+
+    private void RememberFrame()
+    {
+        var body = Host?.WorkspaceBody;
+        _left = body == null ? 0 : Viewport.TranslatePoint(new Point(), body).X;
+        _workspaceWidth = body?.ActualWidth ?? Viewport.ActualWidth;
+        _width = Viewport.ActualWidth;
+        _height = Viewport.ActualHeight;
+    }
+
+    private void AlignViewport(object? sender, EventArgs e)
+    {
+        if (!_restored || !IsVisible || Viewport.ActualWidth <= 0 || Viewport.ActualHeight <= 0) return;
+        double left = _left, workspace = _workspaceWidth, height = _height, width = _width;
+        RememberFrame();
+        double dx = left - _left + (_workspaceWidth - workspace) / 2;
+        double dy = (_height - height) / 2;
+        if (dx == 0 && dy == 0)
+        {
+            if (_width != width) RefreshImages();
+            return;
+        }
+        _reference.Offset(dx, dy);
+        Pan(dx, dy);
     }
 
     private void Pan(double x, double y)
@@ -151,6 +189,7 @@ public partial class CanvasPageView : UserControl
         foreach (CanvasElementView card in World.Children) bounds.Union(card.Bounds);
         if (bounds.IsEmpty || bounds.Width < 1 || bounds.Height < 1) return;
 
+        _reference = ViewCenter;
         double scale = Math.Min((Viewport.ActualWidth - 64) / bounds.Width,
                                 (Viewport.ActualHeight - 64) / bounds.Height);
         scale = Math.Clamp(scale, 0.25, 1);
@@ -197,8 +236,7 @@ public partial class CanvasPageView : UserControl
         while (step > 32) step /= 2;
         _dots.Viewport = new Rect(matrix.OffsetX % step - step / 2,
             matrix.OffsetY % step - step / 2, step, step);
-        var center = new Point(Viewport.ActualWidth / 2, Viewport.ActualHeight / 2);
-        var world = Camera.Inverse!.Transform(center);
+        var world = Camera.Inverse!.Transform(_reference);
         if (_restored && IsLoaded && DataContext is CanvasPageController page)
             page.CameraState = (world.X, world.Y, matrix.M11);
         Coordinates.Text = $"X  {world.X:0}     Y  {world.Y:0}";
@@ -214,11 +252,15 @@ public partial class CanvasPageView : UserControl
         if (_drag != null) return;
         var position = e.GetPosition(Viewport);
         if (e.ChangedButton == MouseButton.Left && _editor?.IsMouseOver == true) return;
-        if (ToolChoices.IsVisible && e.ChangedButton == MouseButton.Right)
+        if (e.ChangedButton == MouseButton.Right)
         {
-            CancelPlacement();
-            e.Handled = true;
-            return;
+            if (IsPlacing)
+            {
+                CancelPlacement();
+                e.Handled = true;
+                return;
+            }
+            if (ToolChoices.IsVisible) ShowChoices(false);
         }
         if (Table?.Editor?.IsMouseOver == true && e.ChangedButton != MouseButton.Middle) return;
         if (e.ChangedButton == MouseButton.Right &&
@@ -226,7 +268,7 @@ public partial class CanvasPageView : UserControl
             TableMenu(context, e.GetPosition(context.Cells));
         else if (e.ChangedButton == MouseButton.Middle)
         {
-            Viewport.Focus();
+            if (!Details.IsKeyboardFocusWithin) Viewport.Focus();
             BeginPan(MouseButton.Middle, position);
         }
         else if (e.ChangedButton == MouseButton.Left)
@@ -253,7 +295,9 @@ public partial class CanvasPageView : UserControl
                 e.Handled = true;
                 return;
             }
-            SelectElement(node);
+            bool linking = node != null && !MoveOnly(node) && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            bool defer = node is ConceptNodeView && (linking || e.ClickCount != 2 && Host?.ShowDetailsOnDrag != true);
+            SelectElement(node, showDetails: !defer);
             if (node is ImageElementView image && hit == image.Grip)
                 BeginResize(image, position);
             else if (hit?.Parent is CanvasEdgeView edge)
@@ -261,10 +305,15 @@ public partial class CanvasPageView : UserControl
                 SelectEdge(edge);
                 if (e.ClickCount == 2) OpenRelation(edge.From, edge.To);
             }
-            else if (node != null && !MoveOnly(node) && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            else if (node != null && linking)
                 BeginLink(node, position);
+            else if (e.ClickCount == 2 && node is ImageElementView photo) _ = PreviewImageAsync(photo);
             else if (e.ClickCount == 2 && node is ConceptNodeView concept) EditTitle(concept);
-            else if (node != null) StartDrag(MouseButton.Left, position);
+            else if (node != null)
+            {
+                StartDrag(MouseButton.Left, position);
+                if (defer && _drag == MouseButton.Left) _pendingConceptClick = node as ConceptNodeView;
+            }
         }
         else return;
         e.Handled = true;
@@ -272,6 +321,8 @@ public partial class CanvasPageView : UserControl
 
     private void BeginPan(MouseButton button, Point position)
     {
+        if (button == MouseButton.Left && Host?.ClearSelectionOnPan != false) SelectElement(null);
+        _panStart = Camera.Matrix;
         StartDrag(button, position);
         if (_drag == null) return;
         _panning = true;
@@ -282,8 +333,13 @@ public partial class CanvasPageView : UserControl
     private void StartDrag(MouseButton button, Point position)
     {
         if (!Viewport.CaptureMouse()) return;
+        HistoryEdges.Children.Clear();
         _drag = button;
+        CommandManager.InvalidateRequerySuggested();
         _last = position;
+        if (button == MouseButton.Left && _selected != null)
+            _gesture = (_selected, Geometry.Read(_selected.Element));
+        _awaitingThreshold = _gesture != null && Host?.UseDragThreshold != false;
     }
 
     private void PointerMove(object sender, MouseEventArgs e)
@@ -309,6 +365,12 @@ public partial class CanvasPageView : UserControl
     private void DragTo(Point position)
     {
         var delta = position - _last;
+        if (_awaitingThreshold && !_panning && PreviewLine.Visibility != Visibility.Visible)
+        {
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            _awaitingThreshold = false;
+        }
         _last = position;
         if (_corner != null && Table is { } cornerTable) ResizeCorner(cornerTable, position);
         else if (_divider != null && Table is { } table) ResizeAxis(table, position);
@@ -322,6 +384,7 @@ public partial class CanvasPageView : UserControl
         }
         else if (_selected != null && delta.LengthSquared > 0)
         {
+            _pendingConceptClick = null;
             var node = _selected.Element;
             node.X += delta.X / Camera.Matrix.M11;
             node.Y += delta.Y / Camera.Matrix.M11;
@@ -329,7 +392,6 @@ public partial class CanvasPageView : UserControl
             if (Table != null) UpdateTableTools();
             if (_selected is ImageElementView) RefreshImages();
             RefreshLinks(_selected);
-            Page.MarkChanged();
         }
     }
 
@@ -341,14 +403,28 @@ public partial class CanvasPageView : UserControl
 
     private void CompleteDrag(Point position)
     {
-        if (_panning && !_panMoved && _drag == MouseButton.Left) SelectElement(null);
+        if (!_panning && _gesture?.Card is ConceptNodeView && PreviewLine.Visibility != Visibility.Visible &&
+            position != _last) DragTo(position);
+        var clicked = _pendingConceptClick;
+        if (_panning && _drag == MouseButton.Left)
+        {
+            // A fast drag can end before WPF delivers another MouseMove.
+            if (position != _last) DragTo(position);
+            if (!_panMoved)
+            {
+                Page.EndBodySession();
+                SelectElement(null);
+            }
+        }
         if (_boxOrigin != null)
         {
             ResizeBox(position);
+            if (_boxedElements.Count + _boxedLinks.Count > 0) Page.EndBodySession();
             _boxOrigin = null; // Keep the selection on normal release, clear it on capture loss.
         }
         if (PreviewLine.Visibility == Visibility.Visible) DropLink(position);
         else EndDrag();
+        if (clicked != null && clicked == _selected) ShowDetails(clicked);
     }
 
     private void CaptureLost(object sender, MouseEventArgs e)
@@ -358,6 +434,11 @@ public partial class CanvasPageView : UserControl
 
     private void EndDrag()
     {
+        _pendingConceptClick = null;
+        if (_gesture is { } gesture && !_panning && PreviewLine.Visibility != Visibility.Visible)
+            RecordGeometry(gesture.Card.Element, gesture.Before);
+        _gesture = null;
+        _awaitingThreshold = false;
         if (_boxOrigin != null)
         {
             ClearBox();
@@ -371,6 +452,7 @@ public partial class CanvasPageView : UserControl
         _divider = null;
         _resizing = _panning = false;
         _drag = null;
+        CommandManager.InvalidateRequerySuggested();
         Viewport.Cursor = null;
         if (Viewport.IsMouseCaptured) Viewport.ReleaseMouseCapture();
     }
@@ -396,7 +478,12 @@ public partial class CanvasPageView : UserControl
     private CanvasElementView AddCard(CanvasElement element)
     {
         var card = CanvasElementView.Create(element);
-        if (card is TableElementView table) table.Changed += () => Page.MarkChanged();
+        if (card is TableElementView table)
+        {
+            var model = table.Model;
+            table.CellChanged += (row, column, before, after) =>
+                Page.ChangeText(before, after, value => model.Cells[row][column] = value, $"编辑单元格 · 第 {row + 1} 行第 {column + 1} 列", model);
+        }
         card.SizeChanged += (_, _) =>
         {
             RefreshLinks(card);
@@ -406,7 +493,13 @@ public partial class CanvasPageView : UserControl
         return card;
     }
 
-    private void SelectElement(CanvasElementView? card)
+    private void ShowDetails(CanvasElementView? card)
+    {
+        Details.ShowElement(card?.Element);
+        if (card is ConceptNodeView && !DetailsVisible) Host?.RequestDetails(this, automatic: true);
+    }
+
+    private void SelectElement(CanvasElementView? card, bool showDetails = true)
     {
         ClearBox();
         SelectEdge(null);
@@ -417,9 +510,9 @@ public partial class CanvasPageView : UserControl
             _selected.Highlight(false);
             Panel.SetZIndex(_selected, 0);
         }
+        if (card != null && card.Element != Details.CurrentConcept) Page.EndBodySession();
         _selected = card;
-        Details.ShowElement(card?.Element);
-        if (card is ConceptNodeView && !DetailsVisible) Host?.RequestDetails(this, automatic: true);
+        if (showDetails) ShowDetails(card);
         UpdateElementCount();
         if (card == null) return;
         if (card is ImageElementView image) image.Grip.Visibility = Visibility.Visible;
@@ -446,17 +539,13 @@ public partial class CanvasPageView : UserControl
         _editor.LostKeyboardFocus -= EditorLostFocus;
         _editor = null;
         UpdateElementCount();
-        if (cancel && _creating)
-        {
-            TryDeleteSelection();
-            return;
-        }
         var node = concept.Node;
         if (!cancel && title.Length > 0 && title != node.Name)
         {
+            if (!_creating) Page.ChangeText(node.Name, title, value => node.Name = value, CanvasPageController.TitleEdit + " · " + node.Name + " → " + title, node);
             node.Name = title;
+            if (_creating) Page.RefreshHistoryNames();
             Details.ShowElement(node);
-            Page.MarkChanged();
         }
         concept.ShowTitle();
     }
@@ -467,25 +556,28 @@ public partial class CanvasPageView : UserControl
         Viewport.Focus();
     }
 
-    private void NodeBodyChanged(object? sender, EventArgs e) => Page.MarkChanged();
-
-    private void ReturnToCanvas(object? sender, EventArgs e) => Viewport.Focus();
+    private void ReturnToCanvas(object? sender, EventArgs e)
+    {
+        Page.EndBodySession();
+        Viewport.Focus();
+    }
 
     private void HandleKey(object sender, KeyEventArgs e)
     {
-        if (ToolChoices.IsVisible && e.Key == Key.Escape)
-        {
-            CancelPlacement();
-            e.Handled = true;
-            return;
-        }
-        if (TableKey(e)) { e.Handled = true; return; }
+        if (e.Key == Key.Escape && CancelActiveGesture()) { e.Handled = true; return; }
         if (_editor != null)
         {
             if (e.Key is not (Key.Enter or Key.Escape)) return;
             FinishEditing(e.Key == Key.Escape);
             Viewport.Focus();
         }
+        else if (TableKey(e)) { e.Handled = true; return; }
+        else if (Table?.Editor != null) return;
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Z or Key.Y)
+        {
+            NavigateHistory(e.Key == Key.Y);
+        }
+        else if ((IsPlacing || ToolChoices.IsVisible) && e.Key == Key.Escape) CancelPlacement();
         else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control && Details.CurrentConcept != null)
         {
             if (!e.IsRepeat)
@@ -494,15 +586,7 @@ public partial class CanvasPageView : UserControl
                 Details.ToggleReading();
             }
         }
-        else if (e.Key == Key.Escape)
-        {
-            if (_drag == null && DetailsVisible && Details.Reading) Details.ToggleReading();
-            else
-            {
-                EndDrag();
-                SelectElement(null);
-            }
-        }
+        else if (e.Key == Key.Escape) SelectElement(null);
         else return;
         e.Handled = true;
     }

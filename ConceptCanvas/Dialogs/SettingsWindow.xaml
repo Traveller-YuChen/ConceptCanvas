@@ -89,7 +89,7 @@
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <TextBlock Margin="0,4,0,0"
-                               Text="修改即时生效，适用于本次运行。"
+                               Text="标签栏、文本布局和工作区选项仅本次生效。导入选项自动保存，库路径重启生效。"
                                Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>
 
@@ -259,7 +259,9 @@
 
                 </StackPanel>
             </ScrollViewer>
-            <StackPanel x:Name="WorkspaceOptions" Grid.Row="1" Grid.Column="2" Margin="16,12">
+            <ScrollViewer Grid.Row="1" Grid.Column="2" Template="{StaticResource VerticalScrollTemplate}" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding Visibility, ElementName=WorkspaceOptions}">
+            <StackPanel x:Name="WorkspaceOptions" Margin="16,12">
                 <StackPanel.Style>
                     <Style TargetType="StackPanel">
                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -275,7 +277,33 @@
                           Margin="0,20,0,12" Foreground="{DynamicResource Brush.TextPrimary}"/>
                 <CheckBox Style="{StaticResource PanelCheck}" x:Name="FollowOption" Content="右栏显示资源时自动切换到概念详情" IsChecked="{Binding FollowConcept, Mode=TwoWay}"
                           Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="DragDetailsOption" Content="拖动概念框时显示该概念的详情"
+                          Margin="0,12,0,0" IsChecked="{Binding ShowDetailsOnDrag, Mode=TwoWay}"
+                          ToolTip="默认只选中并移动概念框。开启后，拖动时也按上方两项设置更新右栏。"
+                          Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <TextBlock Text="画布操作" FontSize="16" FontWeight="SemiBold" Margin="0,24,0,12"
+                           Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="DragThresholdOption" Content="移动或调整元素时使用系统拖动起始阈值"
+                          IsChecked="{Binding UseDragThreshold, Mode=TwoWay}" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="ClearPanOption" Content="左键按下画布空白处时取消选择"
+                          ToolTip="关闭后，单击空白仍取消选择，拖动平移则保留选择。中键平移始终保留选择。"
+                          Margin="0,12,0,0" IsChecked="{Binding ClearSelectionOnPan, Mode=TwoWay}" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="KeepRelationOption" Content="切换标签时保留未确认的关系编辑"
+                          ToolTip="关闭后，切换标签将放弃未确认的关系文字。"
+                          Margin="0,12,0,0" IsChecked="{Binding KeepRelationOnSwitch, Mode=TwoWay}" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <CheckBox Style="{StaticResource PanelCheck}" x:Name="StepwiseBodyUndoOption" Content="在画布中逐步撤销正文"
+                          ToolTip="开启后，Ctrl+Z 每次撤销一个正文步骤，不再询问。Ctrl+Y 仍按组重做。"
+                          Margin="0,12,0,0" IsChecked="{Binding StepwiseBodyUndo, Mode=TwoWay}" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,16,0,4">
+                    <TextBlock Text="撤销与重做容量" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBox x:Name="CapacityInput" Width="80" Height="30" Margin="12,0,6,0" Style="{StaticResource PanelInput}"
+                             AutomationProperties.Name="每个栈的容量" VerticalContentAlignment="Center" Padding="6,0" MaxLength="10"/>
+                    <Button x:Name="ApplyHistoryCapacity" Content="应用" Style="{StaticResource PanelAction}" Click="ApplyCapacity" Width="60"/>
+                </StackPanel>
+                <TextBlock x:Name="CapacityHint" Text="每个栈独立计数。调小后会移除超出上限的旧记录。" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="12"/>
             </StackPanel>
+            </ScrollViewer>
             <ScrollViewer x:Name="ResourceOptions" Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto"
                           Template="{StaticResource VerticalScrollTemplate}">
                 <ScrollViewer.Style>
@@ -305,6 +333,19 @@
                         <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectContent" Content="项目库按内容唯一" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
                         <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectDeep" Content="项目库包含下级" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
                     </UniformGrid>
+                    <TextBlock Text="剪贴板与引用" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
+                               Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <CheckBox Style="{StaticResource PanelCheck}" x:Name="WarnCrossLibraryCut"
+                              Content="在全局库与项目库之间尝试剪切粘贴时弹窗提醒" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBlock Text="关闭提醒后仍禁止跨库剪切。不同项目之间可以剪切引用。" TextWrapping="Wrap"
+                               Margin="0,6,0,12" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBlock Text="同一资源的多个引用" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <ComboBox Style="{StaticResource PanelCombo}" x:Name="ReferenceDisplay" SelectedIndex="0"
+                              IsEnabled="False" Margin="0,6,0,0" MinHeight="28" AutomationProperties.Name="引用显示方式">
+                        <ComboBoxItem Content="独立显示"/>
+                        <ComboBoxItem Content="合并显示"/>
+                    </ComboBox>
+                    <TextBlock Text="合并显示尚未开放。" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,6,0,0"/>
                     <TextBlock Text="全局资源库" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
                                Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <TextBlock x:Name="LibraryPath" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>

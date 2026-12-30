@@ -14,6 +14,7 @@ public partial class MainWindow
     private sealed record SessionTab(string? Path, bool Pinned);
     private sealed record Session(int Version, string? Folder, bool ShowFolder, SessionTab[] Tabs, int Active)
     {
+        public bool Maximized { get; init; } = true;
         public double LeftWidth { get; init; } = DefaultLeft;
         public double RightWidth { get; init; } = DefaultRight;
     }
@@ -44,7 +45,7 @@ public partial class MainWindow
             tabs.Add(new(path, tab.IsPinned));
         }
         var session = new Session(1, _folder, FolderPanel.Visibility == Visibility.Visible, tabs.ToArray(), active)
-        { LeftWidth = _leftWidth, RightWidth = _rightWidth };
+        { LeftWidth = _leftWidth, RightWidth = _rightWidth, Maximized = _lastMaximized };
         string temp = SessionPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -73,6 +74,7 @@ public partial class MainWindow
     {
         if (!File.Exists(SessionPath) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
+            WindowState = WindowState.Maximized;
             await _viewModel.EnsureStartPageAsync();
             return;
         }
@@ -91,6 +93,7 @@ public partial class MainWindow
             return;
         }
 
+        if (session.Maximized) WindowState = WindowState.Maximized;
         if (session.LeftWidth >= 126) _leftWidth = session.LeftWidth;
         if (session.RightWidth >= 196) _rightWidth = session.RightWidth;
         var skipped = new List<string>();

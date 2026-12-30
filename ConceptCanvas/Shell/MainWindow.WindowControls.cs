@@ -11,16 +11,7 @@ namespace ConceptCanvas.Shell
 
         private void Maximize_Click(object sender, RoutedEventArgs e)
         {
-            if (WindowState == WindowState.Normal)
-            {
-                WindowState = WindowState.Maximized;
-                MaximizeButton.Content = "❐";
-            }
-            else
-            {
-                WindowState = WindowState.Normal;
-                MaximizeButton.Content = "☐";
-            }
+            WindowState = WindowState == WindowState.Normal ? WindowState.Maximized : WindowState.Normal;
         }
 
         private void Close_Click(object sender, RoutedEventArgs e)

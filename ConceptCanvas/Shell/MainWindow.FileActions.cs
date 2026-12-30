@@ -21,8 +21,11 @@ namespace ConceptCanvas.Shell
 
         private async void SavePage(object sender, ExecutedRoutedEventArgs e) => await SaveCurrentAsync();
 
+        private bool CanSaveCurrent => _viewModel.TabManager.SelectedItem?.Definition.Type is PageType.text or PageType.canvas &&
+            _viewModel.CurrentPage is not CanvasPageView { GestureActive: true };
+
         private void CanSavePage(object sender, CanExecuteRoutedEventArgs e)
-            => e.CanExecute = _viewModel.TabManager.SelectedItem?.Definition.Type is PageType.text or PageType.canvas;
+            => e.CanExecute = CanSaveCurrent;
 
         private async void GoHome(object sender, ExecutedRoutedEventArgs e)
             => await OpenPageAsync(PageDefinition.StartPage, new NewTabCreateRequest { Title = "主页" });
@@ -55,7 +58,7 @@ namespace ConceptCanvas.Shell
             var open = CreateMenuItem("打开文件", "Ctrl+O", itemStyle);
             open.Click += async (_, _) => await OpenLocalFileAsync();
             var save = CreateMenuItem("保存", "Ctrl+S", itemStyle);
-            save.IsEnabled = _viewModel.TabManager.SelectedItem?.Definition.Type is PageType.text or PageType.canvas;
+            save.IsEnabled = CanSaveCurrent;
             save.Click += async (_, _) => await SaveCurrentAsync();
             menu.Items.Add(create);
             menu.Items.Add(open);
@@ -72,6 +75,7 @@ namespace ConceptCanvas.Shell
             if (_viewModel.TabManager.SelectedItem is { Definition.Type: PageType.canvas } tab)
             {
                 var copy = CreateMenuItem("画布另存为", "", itemStyle);
+                copy.IsEnabled = CanSaveCurrent;
                 copy.Click += (_, _) => SaveCanvas(tab, saveAs: true);
                 menu.Items.Add(copy);
             }
@@ -116,12 +120,13 @@ namespace ConceptCanvas.Shell
             try
             {
                 var view = (CanvasPageView)page.View;
+                if (view.GestureActive) return false;
                 if (view.Importing)
                 {
                     MessageBox.Show(this, "图片正在导入，请完成后再保存。", "导入图片");
                     return false;
                 }
-                if (view.RelationPanel.IsVisible)
+                if (view.RelationPanel.Visibility == Visibility.Visible)
                 {
                     ShowOperationError("保存画布", new InvalidOperationException("请先确认或取消正在编辑的关系。"));
                     return false;

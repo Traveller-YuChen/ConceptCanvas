@@ -41,7 +41,11 @@ public partial class CanvasPageView
         _edge?.Highlight(false);
         _edge = edge;
         _edge?.Highlight(true);
-        if (edge != null) Details.ShowElement(null, "当前选择的是连接关系。");
+        if (edge != null)
+        {
+            Page.EndBodySession();
+            Details.ShowElement(null, "当前选择的是连接关系。");
+        }
         UpdateElementCount();
     }
 
@@ -106,8 +110,9 @@ public partial class CanvasPageView
         }
         else
         {
-            _edge.Edge.Label = label;
-            Page.MarkChanged();
+            var edge = _edge.Edge;
+            Page.ChangeText(edge.Label, label, value => edge.Label = value, $"修改关系 · {edge.Label} → {label}", edge.From, edge.To);
+            edge.Label = label;
         }
         RefreshLinks(_from);
         UpdateElementCount();

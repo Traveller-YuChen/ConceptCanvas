@@ -86,8 +86,19 @@ public sealed class CanvasTable : CanvasElement
         return true;
     }
 
-    internal bool Paste(int row, int column, string text)
+    internal bool Paste(int row, int column, string text) => Paste(row, column, text, false, out _);
+
+    internal bool Paste(int row, int column, string text, bool single, out bool changed)
     {
+        changed = false;
+        if (row < 0 || column < 0 || row >= Cells.Length || column >= ColumnWidths.Length) return false;
+        if (single)
+        {
+            if (text.Length > 500) return false;
+            changed = Cells[row][column] != text;
+            if (changed) Cells[row][column] = text;
+            return true;
+        }
         if (text.Length > 210000) return false;
         var rows = new List<List<string>>();
         var cells = new List<string>();
@@ -121,11 +132,20 @@ public sealed class CanvasTable : CanvasElement
         int h = Math.Max(Cells.Length, row + rows.Count);
         int w = Math.Max(ColumnWidths.Length, column + rows.Max(line => line.Count));
         if (h * w > 200) return false;
+        if (h == Cells.Length && w == ColumnWidths.Length)
+        {
+            bool same = true;
+            for (int r = 0; r < rows.Count && same; r++)
+                for (int c = 0; c < rows[r].Count; c++)
+                    if (Cells[row + r][column + c] != rows[r][c]) { same = false; break; }
+            if (same) return true;
+        }
         var next = Blank(h, w);
         ColumnWidths.CopyTo(next.ColumnWidths, 0);
         RowHeights.CopyTo(next.RowHeights, 0);
         for (int r = 0; r < Cells.Length; r++) Cells[r].CopyTo(next.Cells[r], 0);
         for (int r = 0; r < rows.Count; r++) rows[r].CopyTo(next.Cells[row + r], column);
-        return Replace(next);
+        changed = Replace(next);
+        return changed;
     }
 }

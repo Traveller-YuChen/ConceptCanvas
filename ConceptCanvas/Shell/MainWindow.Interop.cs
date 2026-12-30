@@ -43,6 +43,8 @@ namespace ConceptCanvas.Shell
             double waWidth = wa.Width / dpi.DpiScaleX;
             double waHeight = wa.Height / dpi.DpiScaleY;
 
+            MinWidth = Math.Min(960, waWidth);
+            MinHeight = Math.Min(600, waHeight);
             Width = waWidth * 0.75;
             Height = waHeight * 0.75;
             Left = waLeft + (waWidth - Width) / 2;
@@ -60,7 +62,7 @@ namespace ConceptCanvas.Shell
             return IntPtr.Zero;
         }
 
-        private static void WmGetMinMaxInfo(IntPtr hwnd, IntPtr lParam)
+        private void WmGetMinMaxInfo(IntPtr hwnd, IntPtr lParam)
         {
             MINMAXINFO mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
 
@@ -75,8 +77,9 @@ namespace ConceptCanvas.Shell
             mmi.ptMaxTrackSize.x = mmi.ptMaxSize.x;
             mmi.ptMaxTrackSize.y = mmi.ptMaxSize.y;
 
-            mmi.ptMinTrackSize.x = (int)(mmi.ptMaxSize.x * 0.75);
-            mmi.ptMinTrackSize.y = (int)(mmi.ptMaxSize.y * 0.75);
+            var dpi = VisualTreeHelper.GetDpi(this);
+            mmi.ptMinTrackSize.x = Math.Min(wa.Width, (int)Math.Ceiling(MinWidth * dpi.DpiScaleX));
+            mmi.ptMinTrackSize.y = Math.Min(wa.Height, (int)Math.Ceiling(MinHeight * dpi.DpiScaleY));
 
             Marshal.StructureToPtr(mmi, lParam, true);
         }

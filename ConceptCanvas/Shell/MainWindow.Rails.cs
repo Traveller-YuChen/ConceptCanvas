@@ -10,6 +10,11 @@ public partial class MainWindow
     private const double DefaultLeft = 250, DefaultRight = 310;
     private double _leftWidth = DefaultLeft, _rightWidth = DefaultRight;
     private bool _rightResource;
+    public bool StepwiseBodyUndo { get; set; }
+    public bool KeepRelationOnSwitch { get; set; } = true;
+    public bool UseDragThreshold { get; set; } = true;
+    public bool ClearSelectionOnPan { get; set; } = true;
+    public bool ShowDetailsOnDrag { get; set; }
     public bool FollowConcept { get; set; }
     public bool ExpandDetails { get; set; } = true;
 
@@ -74,6 +79,8 @@ public partial class MainWindow
                                       LeftLibrary.Visibility == Visibility.Visible);
         RightRail.Visibility = Visible(details || hasResource);
         DetailsHost.Content = canvas?.Details;
+        MountStatus(_viewModel.CurrentPage);
+        WorkspaceOverlay.Child = canvas?.RelationPanel;
         DetailsTab.Visibility = Visible(details);
         DetailsTab.Tag = resource ? null : "active";
         LibraryTab.Visibility = Visible(hasResource);
@@ -82,6 +89,36 @@ public partial class MainWindow
         DetailsHost.Visibility = Visible(details && !resource);
         if (canvas != null) canvas.Details.Visibility = DetailsHost.Visibility;
         LayoutRails();
+    }
+
+    private System.Windows.Controls.Panel? _statusParent;
+    private int _statusIndex;
+
+    // Detached editors and docked resource tools keep their own controls.
+    private void MountStatus(object? page)
+    {
+        FrameworkElement? bar = page switch
+        {
+            CanvasPageView canvas => canvas.PageStatus,
+            TextEditor.TextPageView text => text.PageStatus,
+            ResourceManagement.ResourcePageView library => library.PageStatus,
+            _ => null
+        };
+        if (bar == StatusBarHost.Child) return;
+        if (StatusBarHost.Child is FrameworkElement old && _statusParent != null)
+        {
+            StatusBarHost.Child = null;
+            old.ClearValue(DataContextProperty);
+            _statusParent.Children.Insert(_statusIndex, old);
+            _statusParent = null;
+        }
+        StatusBarHost.Visibility = bar == null ? Visibility.Collapsed : Visibility.Visible;
+        if (bar?.Parent is not System.Windows.Controls.Panel parent) return;
+        _statusParent = parent;
+        _statusIndex = parent.Children.IndexOf(bar);
+        parent.Children.Remove(bar);
+        bar.SetBinding(DataContextProperty, new System.Windows.Data.Binding("DataContext") { Source = page });
+        StatusBarHost.Child = bar;
     }
 
     private void FitRails(object sender, SizeChangedEventArgs e) => LayoutRails();

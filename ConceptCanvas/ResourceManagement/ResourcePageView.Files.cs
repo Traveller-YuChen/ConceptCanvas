@@ -9,7 +9,8 @@ namespace ConceptCanvas.ResourceManagement;
 public partial class ResourcePageView
 {
     internal record ClipboardItems(string? ProjectRoot, Entry[] Entries, bool Cut);
-    private ClipboardItems? _clipboard;
+    private static ClipboardItems? _clipboard;
+    private static bool _pasting;
     private Entry? _renaming;
     private string _destination = "";
     private bool _busy;
@@ -126,8 +127,22 @@ public partial class ResourcePageView
     internal async Task PasteAsync(string path)
     {
         var data = _clipboard;
-        if (data == null || data.ProjectRoot != _project) return;
-        if (await TransferAsync(data.Entries, path, !data.Cut) && data.Cut && data == _clipboard) _clipboard = null;
+        if (data == null || _busy || _pasting || !Writable(path)) return;
+        if (data.Cut && data.Entries.Any(entry => Virtual(entry.Path) != Virtual(path)))
+        {
+            const string message = "全局库与项目库之间不能剪切。请改用复制，原位置的内容会保留。";
+            Status.Text = message;
+            if (BrowserPreferences.Current.WarnCrossLibraryCut)
+            {
+                if (Window.GetWindow(this) is { } owner)
+                    MessageBox.Show(owner, message, "无法剪切粘贴", MessageBoxButton.OK, MessageBoxImage.Information);
+                else MessageBox.Show(message, "无法剪切粘贴", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            return;
+        }
+        _pasting = true;
+        try { await TransferAsync(data.Entries, path, !data.Cut, clipboard: data); }
+        finally { _pasting = false; }
     }
 
     private void AskName(string path, Entry? entry)
@@ -189,10 +204,10 @@ public partial class ResourcePageView
         Scroll.ScrollToVerticalOffset(Bounds(index).Y - 3);
     }
 
-    internal async Task<bool> TransferAsync(Entry[] entries, string path, bool copy, string? rename = null)
+    internal async Task<bool> TransferAsync(Entry[] entries, string path, bool copy, string? rename = null, ClipboardItems? clipboard = null)
     {
         if (_busy || !Writable(path) || entries.Length == 0 || !entries.All(Mutable)) return false;
-        if (!Virtual(path) && entries.Any(i => Virtual(i.Path)))
+        if (clipboard == null && !Virtual(path) && entries.Any(i => Virtual(i.Path)))
         {
             if (entries.Length == 1 && entries[0].Image is { } original) Locate(original);
             else Status.Text = "请选中单张项目图片以定位原图。";
@@ -200,40 +215,64 @@ public partial class ResourcePageView
         }
         var project = _project;
         if (project == null && Virtual(path)) return false;
+        string? origin = clipboard == null ? project : clipboard.ProjectRoot;
+        if (origin == null && entries.Any(i => Virtual(i.Path))) return false;
         int completed = 0;
+        ImportBatch? batch = null;
         _busy = true;
         try
         {
-            var store = ResourceManager.Shared.Store;
-            await Task.Run(() =>
+            var manager = ResourceManager.Shared;
+            Decision Ask(ImportConflict conflict) => Dispatcher.Invoke(() =>
             {
-                foreach (var entry in entries)
-                {
-                    store.Transfer(Virtual(entry.Path) ? project : null, Virtual(path) ? project : null,
-                        Relative(entry.Path), Relative(path), entry.Image, copy, rename);
-                    completed++;
-                }
+                var dialog = new ImportConflictWindow(conflict) { Owner = Window.GetWindow(this) };
+                dialog.ShowDialog();
+                return dialog.Result;
             });
+            if (!Virtual(path) && entries.Any(e => Virtual(e.Path)))
+            {
+                var sources = entries.Where(e => Virtual(e.Path)).Select(e => (Relative(e.Path), e.Image?.Id)).ToArray();
+                batch = await manager.CopyOriginalsAsync(origin!, sources, Relative(path), Ask);
+            }
+            bool success = batch == null || batch.State != "已取消" && !batch.Items.Any(i => i.Result == "失败");
+            if (success)
+            {
+                await Task.Run(() =>
+                {
+                    foreach (var entry in entries)
+                    {
+                        if (batch != null && Virtual(entry.Path)) continue;
+                        manager.Store.Transfer(Virtual(entry.Path) ? origin : null, Virtual(path) ? project : null,
+                            Relative(entry.Path), Relative(path), entry.Image, copy || clipboard == null && Virtual(entry.Path) != Virtual(path), rename);
+                        completed++;
+                    }
+                });
+            }
             if (_project == project)
             {
-                if (entries.Length == 1 && entries[0].Image == null && !copy &&
+                if (origin == project && entries.Length == 1 && entries[0].Image == null && !copy &&
                     (Location == entries[0].Path || Location.StartsWith(entries[0].Path + "/")) &&
                     Virtual(entries[0].Path) == Virtual(path))
                 {
                     string parent = path == Global ? Global + "/images" : path;
                     Location = parent + "/" + (rename ?? entries[0].Label) + Location[entries[0].Path.Length..];
                 }
-                await ReloadAsync($"已完成 {completed} 项");
+                await ReloadAsync(batch?.Summary ?? $"已完成 {completed} 项");
                 if (path == Global && Location == Global) Navigate(Global + "/images");
             }
-            return true;
+            return success;
         }
         catch (Exception ex)
         {
             if (_project == project) await ReloadAsync($"已完成 {completed} 项，操作停止 · {ex.Message}");
             return false;
         }
-        finally { _busy = false; }
+        finally
+        {
+            if (clipboard?.Cut == true && ReferenceEquals(clipboard, _clipboard) && completed > 0)
+                _clipboard = completed == entries.Length ? null : clipboard with { Entries = entries[completed..] };
+            _busy = false;
+        }
     }
 
     private void AttachDestination(FrameworkElement target, Func<string> path)

@@ -7,12 +7,12 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition/>
-            <RowDefinition Height="36"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid x:Name="Viewport" ClipToBounds="True" Focusable="True" FocusVisualStyle="{x:Null}"
               PreviewMouseDown="PointerDown" MouseMove="PointerMove" MouseUp="PointerUp"
               LostMouseCapture="CaptureLost" PreviewMouseWheel="Zoom" PreviewKeyDown="HandleKey"
-              SizeChanged="ViewportChanged" AllowDrop="True" PreviewDragOver="DragFiles"
+              AllowDrop="True" PreviewDragOver="DragFiles"
               PreviewDragEnter="DragFiles" PreviewDrop="DropFiles">
             <Grid.Background>
                 <DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,24,24"
@@ -32,6 +32,7 @@
                 </Grid.RenderTransform>
                 <Canvas x:Name="Links"/>
                 <Canvas x:Name="World"/>
+                <Canvas x:Name="HistoryEdges" IsHitTestVisible="False"/>
                 <Canvas IsHitTestVisible="False">
                     <Line x:Name="PreviewLine" Visibility="Collapsed" StrokeThickness="2"
                           Stroke="{DynamicResource Brush.TabHighlight}" StrokeDashArray="4,3"/>
@@ -92,21 +93,35 @@
                 </Style>
             </StackPanel.Resources>
             <Border>
-                <Button x:Name="AddTool" Width="34" Height="34" Click="ToggleTool"
-                        PreviewMouseLeftButtonDown="ToolMouseDown"
-                        AutomationProperties.Name="添加画布元素" ToolTip="当前工具为概念，单击展开或退出，双击切换单次与连续放置">
-                    <Grid Width="24" Height="24">
-                        <Path x:Name="CurrentIcon" Data="{StaticResource ConceptIcon}" HorizontalAlignment="Left"/>
-                        <TextBlock Text="+" FontSize="15" FontWeight="Bold" VerticalAlignment="Bottom"
-                                   HorizontalAlignment="Right" Margin="0,0,0,-3" Foreground="{DynamicResource Brush.TabHighlight}"/>
-                    </Grid>
-                </Button>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AddTool" Width="36" Height="36" Click="ToggleTool"
+                            AutomationProperties.Name="添加画布元素" ToolTip="添加概念 · 单次">
+                        <Grid Width="24" Height="24">
+                            <Path x:Name="CurrentIcon" Data="{StaticResource ConceptIcon}" HorizontalAlignment="Left"/>
+                            <TextBlock Text="+" FontSize="15" FontWeight="Bold" VerticalAlignment="Bottom"
+                                       HorizontalAlignment="Right" Margin="0,0,0,-3" Foreground="{DynamicResource Brush.TabHighlight}"/>
+                        </Grid>
+                    </Button>
+                    <Rectangle Width="1" Height="22" Margin="2,0" Fill="{DynamicResource Brush.TabStripBorder}"/>
+                    <Button x:Name="ToolArrow" Width="22" Height="36" Click="ToggleChoices"
+                            AutomationProperties.Name="展开或收起添加选项" ToolTip="展开添加选项">
+                        <Path Data="M 1,1 L 6,6 L 1,11" Stroke="{Binding Foreground, ElementName=ToolArrow}"
+                              RenderTransformOrigin="0.5,0.5" VerticalAlignment="Center">
+                            <Path.RenderTransform><RotateTransform x:Name="ArrowRotation"/></Path.RenderTransform>
+                        </Path>
+                    </Button>
+                </StackPanel>
             </Border>
             <Border x:Name="ToolChoices" Margin="6,0,0,0" Visibility="Collapsed">
                 <DockPanel>
-                    <TextBlock x:Name="PlacementLabel" DockPanel.Dock="Right" VerticalAlignment="Center"
-                               Margin="5,0,7,0" Foreground="{DynamicResource Brush.TabHighlight}"
-                               ToolTip="双击主按钮切换单次与连续放置"/>
+                    <Button x:Name="PlacementMode" DockPanel.Dock="Right" Width="56" Height="54" Click="TogglePlacementMode"
+                            AutomationProperties.Name="切换单次或连续放置" ToolTip="切换为连续放置">
+                        <StackPanel>
+                            <Path Data="M2,6 H18 L14,2 M18,14 H2 L6,18" Stroke="{DynamicResource Brush.TabHighlight}"/>
+                            <TextBlock x:Name="PlacementLabel" Text="单次" Margin="0,5,0,0" Foreground="{DynamicResource Brush.TabHighlight}"/>
+                        </StackPanel>
+                    </Button>
+                    <Rectangle DockPanel.Dock="Right" Width="1" Height="34" Margin="3,0" Fill="{DynamicResource Brush.TabStripBorder}"/>
                     <UniformGrid Rows="1" Width="156" Height="54">
                         <Button x:Name="ConceptTool" Tag="Concept" Click="ChooseTool">
                             <StackPanel><Path Data="{StaticResource ConceptIcon}"/>
@@ -134,7 +149,7 @@
         </Border>
         <Grid x:Name="RelationPanel" Visibility="Collapsed" Background="#30172F38"
               PreviewKeyDown="RelationKey" KeyboardNavigation.TabNavigation="Cycle">
-            <Border Width="376" VerticalAlignment="Center" CornerRadius="12" Padding="22"
+            <Border MaxWidth="376" VerticalAlignment="Center" CornerRadius="12" Padding="22"
                     Background="{DynamicResource Brush.TopBarBackground}" BorderThickness="1"
                     BorderBrush="{DynamicResource Brush.TabToggleBorder}">
                 <StackPanel>
@@ -171,8 +186,7 @@
                 </StackPanel>
             </Border>
         </Grid>
-        <Border Grid.Row="1" Background="{DynamicResource Brush.TopBarBackground}" Padding="14,0"
-                BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,1,0,0">
+        <Border x:Name="PageStatus" Grid.Row="1" Height="35" Padding="14,0">
             <DockPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource Brush.TextSecondary}">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <StackPanel.Resources>
@@ -189,8 +203,8 @@
                     <Button x:Name="ZoomIn" Content="+" FontSize="16" Click="ZoomInClick" AutomationProperties.Name="放大画布"/>
                 </StackPanel>
                 <TextBlock x:Name="Coordinates" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,14,0"
-                           ToolTip="画布中心坐标" FontFamily="Consolas" FontSize="12"/>
-                <StackPanel Orientation="Horizontal" ToolTip="{Binding FilePath}">
+                           ToolTip="画布视角坐标，侧栏开合时保持不变" FontFamily="Consolas" FontSize="12"/>
+                <StackPanel Width="68" Orientation="Horizontal" ToolTip="{Binding FilePath}">
                     <Ellipse Width="7" Height="7" Margin="0,0,7,0">
                         <Ellipse.Style>
                             <Style TargetType="Ellipse">
@@ -208,12 +222,8 @@
                     </Ellipse>
                     <TextBlock VerticalAlignment="Center" Text="{Binding SaveStatus}"/>
                 </StackPanel>
-                <Border x:Name="StatusDivider" Width="1" Height="16" Background="{DynamicResource Brush.TabStripBorder}" Margin="14,0"/>
-                <TextBlock x:Name="CountLabel" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <Button x:Name="DeleteButton" Content="删除所选" Click="DeleteClicked" Visibility="Collapsed"
-                        Focusable="False" Style="{StaticResource PanelAction}" ToolTip="删除所选及相连关系  Delete"
-                        Foreground="{DynamicResource Brush.TabHighlight}" Background="{DynamicResource Brush.ButtonHoverBackground}"/>
-                <TextBlock x:Name="CanvasTips" VerticalAlignment="Center" Text="Shift + 拖动空白处框选   ·   Shift + 拖动元素连线" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Totals" VerticalAlignment="Center" MinWidth="154" Margin="12,0"/>
+                <TextBlock x:Name="CountLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>
     </Grid>

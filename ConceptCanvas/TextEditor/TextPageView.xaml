@@ -8,7 +8,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="36"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Grid x:Name="SourcePane" Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}">
             <Grid.Resources>
@@ -50,8 +50,7 @@
             Margin="{Binding EditorMargin, Source={x:Static pages:TextDisplaySettings.Current}}"
             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Markdown 阅读"
             Template="{StaticResource MarkdownScrollTemplate}"/>
-        <Border Grid.Row="1" Background="{DynamicResource Brush.TopBarBackground}" Padding="12,0"
-                BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="0,1,0,0">
+        <Border x:Name="PageStatus" Grid.Row="1" Height="35" Background="{DynamicResource Brush.TopBarBackground}" Padding="12,0">
             <DockPanel VerticalAlignment="Center">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="Mode" Click="SwitchMode" Content="阅读" Visibility="Collapsed"

@@ -67,7 +67,7 @@
         <ScrollViewer DockPanel.Dock="Top" MaxHeight="72" VerticalScrollBarVisibility="Auto" Template="{StaticResource VerticalScrollTemplate}">
             <WrapPanel x:Name="Filters" Margin="0,0,0,4"/>
         </ScrollViewer>
-        <DockPanel DockPanel.Dock="Bottom" Margin="3,7,3,0">
+        <DockPanel x:Name="PageStatus" DockPanel.Dock="Bottom" Margin="6,0" VerticalAlignment="Center">
             <Button DockPanel.Dock="Right" Style="{StaticResource PanelAction}" Content="详情" Padding="6,0" Click="ToggleDetails"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource PanelAction}" Content="标签" Padding="6,0" Click="ToggleTags"/>
             <Slider x:Name="Scale" DockPanel.Dock="Right" Minimum="84" Maximum="210" Value="130" Width="86" ToolTip="缩略图大小"/>

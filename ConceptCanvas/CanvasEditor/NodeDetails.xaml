@@ -5,8 +5,7 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="FocusVisible"/>
     </UserControl.Resources>
-    <Border Background="{DynamicResource Brush.RightPanelBackground}" BorderThickness="1,0,0,0"
-            BorderBrush="{DynamicResource Brush.TabStripBorder}" Padding="12,6,10,12">
+    <Border Background="{DynamicResource Brush.RightPanelBackground}" Padding="12,6,10,12">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -36,7 +35,7 @@
                                TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
                 </Border>
                 <Grid Grid.Row="1" Margin="0,12,0,10">
-                    <TextBox x:Name="BodyEditor" AutomationProperties.Name="节点正文" AcceptsReturn="True"
+                    <TextBox x:Name="BodyEditor" IsUndoEnabled="False" AutomationProperties.Name="节点正文" AcceptsReturn="True"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                              TextWrapping="Wrap" Background="Transparent" Padding="0,0,8,0"
                              FontSize="15" Foreground="{DynamicResource Brush.TextPrimary}"

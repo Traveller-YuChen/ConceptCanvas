@@ -24,7 +24,7 @@ public partial class ResourcePageView : UserControl
         internal string Key => Path + "/" + Image?.Id;
     }
     internal record Position(string Location, string? ProjectRoot, string Query, string[] Backward,
-        string[] Ahead, string[] Selected, double Offset, bool List, double Size, int Order, ClipboardItems? Clipboard, string[] Tags, string Pane);
+        string[] Ahead, string[] Selected, double Offset, bool List, double Size, int Order, string[] Tags, string Pane);
 
     private MainWindowViewModel? _shell;
     private string? _project;
@@ -67,7 +67,7 @@ public partial class ResourcePageView : UserControl
     }
 
     internal Position Snapshot() => new(Location, _project, Search.Text, _navigation.Backward, _navigation.Forward,
-        _selected.ToArray(), IsLoaded ? Scroll.VerticalOffset : _lastOffset, _list, Scale.Value, _order, _clipboard, _filters.ToArray(), _pane);
+        _selected.ToArray(), IsLoaded ? Scroll.VerticalOffset : _lastOffset, _list, Scale.Value, _order, _filters.ToArray(), _pane);
     private double _lastOffset;
 
     internal Task RestoreAsync(Position state)
@@ -77,7 +77,6 @@ public partial class ResourcePageView : UserControl
         _selected.Clear();
         if (_project == state.ProjectRoot)
         {
-            _clipboard = state.Clipboard;
             _filters.Clear();
             _filters.UnionWith(state.Tags);
             _pane = state.Pane;
@@ -129,7 +128,6 @@ public partial class ResourcePageView : UserControl
 
     private void ProjectChanged()
     {
-        _clipboard = null;
         _filters.Clear();
         _catalog = new();
         _project = _shell?.ProjectRoot;

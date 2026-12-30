@@ -8,7 +8,11 @@ namespace ConceptCanvas.CanvasEditor;
 public partial class NodeDetails : UserControl
 {
     private CanvasBlockItem? _node;
-    public event EventHandler? BodyChanged;
+    internal event Action<CanvasBlockItem, BodyDelta, bool>? BodyChanged;
+    internal event Action? EndTyping;
+    internal Func<CanvasBlockItem, bool, bool>? CanStepBody;
+    internal Func<CanvasBlockItem, bool, bool>? StepBody;
+    private bool _separateEdit;
     public event EventHandler? ReturnToCanvas;
 
     private const int LongBody = 4096;
@@ -21,6 +25,25 @@ public partial class NodeDetails : UserControl
     public NodeDetails()
     {
         InitializeComponent();
+        BodyEditor.LostKeyboardFocus += (_, _) => EndTyping?.Invoke();
+        BodyEditor.PreviewMouseDown += (_, _) => EndTyping?.Invoke();
+        CommandManager.AddPreviewCanExecuteHandler(BodyEditor, (_, e) =>
+        {
+            if (e.Command != ApplicationCommands.Undo && e.Command != ApplicationCommands.Redo) return;
+            e.CanExecute = _node != null && CanStepBody?.Invoke(_node, e.Command == ApplicationCommands.Redo) == true;
+            e.Handled = true;
+        });
+        CommandManager.AddPreviewExecutedHandler(BodyEditor, (_, e) =>
+        {
+            if (e.Command == ApplicationCommands.Paste || e.Command == ApplicationCommands.Cut)
+            {
+                _separateEdit = true;
+                BodyEditor.Dispatcher.BeginInvoke(new Action(() => _separateEdit = false));
+            }
+            if (e.Command != ApplicationCommands.Undo && e.Command != ApplicationCommands.Redo) return;
+            if (_node != null) StepBody?.Invoke(_node, e.Command == ApplicationCommands.Redo);
+            e.Handled = true;
+        });
         TextScrolling.Attach(BodyEditor, () => BodyEditor.FontSize);
         TextScrolling.Attach(Reader, () => BodyEditor.FontSize);
         TextScrolling.Attach(LongReader, () => BodyEditor.FontSize, "LongScroll");
@@ -32,6 +55,22 @@ public partial class NodeDetails : UserControl
     {
         if (_node != null && element is not CanvasBlockItem) return;
         DisplayElement(element, hint);
+    }
+
+    internal void RefreshConcept(int? caret = null)
+    {
+        if (_node is not { } node) return;
+        if (caret == null) { DisplayElement(node, null); return; }
+        bool reading = Reading;
+        double offset = BodyEditor.VerticalOffset;
+        InvalidateReading();
+        _node = null;
+        BodyEditor.Text = node.Body;
+        BodyEditor.CaretIndex = Math.Min(caret.Value, BodyEditor.Text.Length);
+        BodyEditor.ScrollToVerticalOffset(offset);
+        _node = node;
+        UpdateLabels();
+        if (reading) SetReading(true);
     }
 
     internal void ClearConcept() => DisplayElement(null, null);
@@ -48,9 +87,7 @@ public partial class NodeDetails : UserControl
         bool resume = Reading;
         InvalidateReading();
         _node = null;
-        BodyEditor.IsUndoEnabled = false;
         BodyEditor.Text = node?.Body ?? string.Empty;
-        BodyEditor.IsUndoEnabled = true;
         BodyEditor.CaretIndex = 0;
         BodyEditor.ScrollToHome();
         _node = node;
@@ -198,9 +235,12 @@ public partial class NodeDetails : UserControl
     {
         if (_node == null) return;
         if (_parts != null || Reader.Document != null) InvalidateReading();
+        string previous = _node.Body;
         _node.Body = BodyEditor.Text;
         UpdateLabels();
-        BodyChanged?.Invoke(this, EventArgs.Empty);
+        var delta = BodyDelta.Capture(previous, _node.Body, e.Changes);
+        BodyChanged?.Invoke(_node, delta, _separateEdit || delta.Inserted.Contains('\n') || delta.Removed.Contains('\n'));
+        _separateEdit = false;
     }
 
     private void UpdateLabels()
@@ -212,7 +252,13 @@ public partial class NodeDetails : UserControl
 
     private void PanelKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control)
+        if (BodyEditor.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or
+            Key.Home or Key.End or Key.PageUp or Key.PageDown) EndTyping?.Invoke();
+        if (BodyEditor.IsKeyboardFocusWithin && Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.Z or Key.Y)
+        {
+            if (_node != null) StepBody?.Invoke(_node, e.Key == Key.Y);
+        }
+        else if (e.Key == Key.E && Keyboard.Modifiers == ModifierKeys.Control)
         {
             if (!e.IsRepeat) ToggleReading();
         }

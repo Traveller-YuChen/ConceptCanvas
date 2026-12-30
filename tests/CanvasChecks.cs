@@ -20,7 +20,7 @@ internal static class CanvasChecks
         try
         {
             Environment.SetEnvironmentVariable("CONCEPTCANVAS_RESOURCES", Path.GetFullPath("测试资源库"));
-            var app = new ConceptCanvas.App();
+            var app = new ConceptCanvas.App { InstanceName = @"Local\ConceptCanvas.Test." + Guid.NewGuid() };
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
@@ -28,6 +28,15 @@ internal static class CanvasChecks
             app.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
             var window = (MainWindow)app.MainWindow;
             window.UpdateLayout();
+            bool another = ConceptCanvas.App.EnterSession(app.InstanceName, out var duplicate);
+            duplicate?.Dispose();
+#if DEBUG
+            Require(another, "Debug 未允许多开");
+            Console.WriteLine("PASS  Debug 允许多开");
+#else
+            Require(!another, "Release 允许重复启动");
+            Console.WriteLine("PASS  Release 拒绝同一会话的第二个实例");
+#endif
             var vm = (MainWindowViewModel)window.DataContext;
             vm.OpenPageAsync(PageDefinition.Canvas, "测试画布").GetAwaiter().GetResult();
             window.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
@@ -269,13 +278,37 @@ internal static class CanvasChecks
             Tick();
             w.UpdateLayout();
         }
+        var origin = view.World.TranslatePoint(new System.Windows.Point(), w);
+        var coordinates = view.Coordinates.Text;
+        var selection = view.CountLabel.Text;
+        void CheckFrame()
+        {
+            Tick();
+            w.UpdateLayout();
+            Require((view.World.TranslatePoint(new System.Windows.Point(), w) - origin).Length < .01 &&
+                view.Coordinates.Text == coordinates, "侧栏开合移动了画布或视角坐标");
+            Require(w.StatusBarHost.Child == view.PageStatus &&
+                Math.Abs(w.StatusBarHost.ActualWidth - ((FrameworkElement)w.Content).ActualWidth) < 1 &&
+                view.CountLabel.Text == selection, "底栏宽度或选择状态变化");
+        }
+        Click(w.ProjectButton);
+        CheckFrame();
+        Click(w.ProjectButton);
+        CheckFrame();
+        Click(w.CloseRightButton);
+        CheckFrame();
+        w.RequestDetails(view);
+        CheckFrame();
+        Console.WriteLine("PASS  两侧栏开合保持屏幕位置、坐标与全宽底栏");
         double originalRight = w.RightRail.ActualWidth;
         Resize(w.RightGrip, originalRight - 200);
+        CheckFrame();
         Require(Math.Abs(w.RightRail.ActualWidth - 200) < 2, "右侧分隔线未调整宽度");
         if (Environment.GetEnvironmentVariable("CC_NODE_NARROW") is string narrowNode) Snapshot(narrowNode);
         Resize(w.RightGrip, 200 - originalRight);
         double originalLeft = w.LeftRail.ActualWidth;
         Resize(w.LeftGrip, 35);
+        CheckFrame();
         Require(w.LeftRail.ActualWidth > originalLeft && w.CurrentPageHost.ActualWidth >= 240, "左侧分隔线无效");
         Click(w.LibraryButton);
         Tick();
@@ -295,8 +328,36 @@ internal static class CanvasChecks
         Tick();
         Require(options.WorkspaceOptions.IsVisible && options.ExpandOption.IsChecked == true &&
             options.FollowOption.IsChecked == false, "工作区设置初始值错误");
+        Require(options.DragThresholdOption.IsChecked == true && options.ClearPanOption.IsChecked == true, "拖动默认设置错误");
+        Require(options.KeepRelationOption.IsChecked == true, "关系编辑默认未保留");
+        Require(options.StepwiseBodyUndoOption.IsChecked == false && !w.StepwiseBodyUndo &&
+            options.StepwiseBodyUndoOption.TranslatePoint(new System.Windows.Point(0, options.StepwiseBodyUndoOption.ActualHeight), options).Y
+                <= options.ActualHeight, "逐步撤销默认值错误或设置项被遮挡");
+        Require(options.CapacityInput.Text == "1000", "历史默认容量错误");
+        options.CapacityInput.Text = "0";
+        Click(options.ApplyHistoryCapacity);
+        Require(model.HistoryCapacity == 1000, "接受无效容量");
+        options.CapacityInput.Text = "1200";
+        Click(options.ApplyHistoryCapacity);
+        Require(model.HistoryCapacity == 1200 && w.HistoryCapacity == 1200, "历史容量没有生效");
+        options.CapacityInput.Text = "1000";
+        Click(options.ApplyHistoryCapacity);
+        options.StepwiseBodyUndoOption.IsChecked = true;
+        options.KeepRelationOption.IsChecked = false;
+        Require(options.DragDetailsOption.IsChecked == false, "拖动显示详情应默认关闭");
+        options.DragDetailsOption.IsChecked = true;
+        options.DragThresholdOption.IsChecked = options.ClearPanOption.IsChecked = false;
+        Tick();
+        Require(!w.KeepRelationOnSwitch && !w.UseDragThreshold && !w.ClearSelectionOnPan, "拖动设置未生效");
+        Require(w.ShowDetailsOnDrag, "拖动显示详情开关未生效");
+        options.DragDetailsOption.IsChecked = false;
+        Require(w.StepwiseBodyUndo, "未启用画布逐步撤销");
+        options.StepwiseBodyUndoOption.IsChecked = false;
+        options.KeepRelationOption.IsChecked = true;
+        options.DragThresholdOption.IsChecked = options.ClearPanOption.IsChecked = true;
         options.FollowOption.IsChecked = true;
         Tick();
+        Require(!w.StepwiseBodyUndo, "未恢复画布整组撤销");
         Require(w.FollowConcept, "设置面板未更新详情跟随选项");
         options.FollowOption.IsChecked = false;
         options.ExpandOption.IsChecked = false;
@@ -306,6 +367,8 @@ internal static class CanvasChecks
         Tick();
         Require(options.Independent.IsVisible && options.LibraryPath.IsVisible && !options.WorkspaceOptions.IsVisible,
             "资源设置未独立归类");
+        Require(options.WarnCrossLibraryCut.IsChecked == true && !options.ReferenceDisplay.IsEnabled &&
+            options.ReferenceDisplay.SelectedIndex == 0, "剪切提醒或独立显示默认值错误");
         options.LibraryPath.Text = new string('测', 520);
         Tick();
         Require(options.ResourceOptions.ScrollableHeight > 0, "长路径设置页无法滚动");
@@ -352,9 +415,13 @@ internal static class CanvasChecks
         model.SaveTo(chart);
         Require(CanvasFile.Read(chart).Nodes.Single(n => n.Id == captain.Id).Body == markdownBody, "画布未保留 Markdown 源码");
         Click(details.Mode);
-        Require(body.SelectedText == "守塔人" && body.CanUndo && model.SaveStatus == "已保存", "阅读影响选区或保存状态");
-        body.Undo();
-        Require(body.Text == previousBody && model.SaveStatus == "未保存", "阅读后节点无法撤销");
+        Require(body.SelectedText == "守塔人" && !body.CanUndo && model.SaveStatus == "已保存" &&
+            model.UndoCount == 0, "保存未清空撤销栈或影响选区");
+        var loadedCaptain = model.Nodes.Single(n => n.Id == captain.Id);
+        body.Text = previousBody;
+        Require(model.SaveStatus == "未保存" && view.NavigateHistory(false, loadedCaptain) &&
+            body.Text == markdownBody && model.SaveStatus == "已保存", "正文局部撤销未回到保存状态");
+        Require(view.NavigateHistory(true, loadedCaptain) && body.Text == previousBody && model.SaveStatus == "未保存", "正文重做失败");
         Click(details.Mode);
         Require(view.Locate(guild.Id, null, null, "渡口商会") && details.Reader.IsVisible &&
             details.Placeholder.IsVisible && !ReadBody().Contains("三年前"), "空正文残留上一节点内容");
@@ -362,6 +429,10 @@ internal static class CanvasChecks
         Require(details.Reader.IsVisible && ReadBody().Contains("三年前") && !body.CanUndo, "换节点阅读内容或撤销记录串页");
         view.Viewport.Focus();
         view.Viewport.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w),
+            Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Require(details.Reader.IsVisible && !details.IsKeyboardFocusWithin, "画布 Esc 干扰右侧阅读");
+        details.Reader.Focus();
+        details.Reader.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w),
             Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Require(body.IsVisible && details.TitleLabel.Text == "沈岚", "退出阅读时丢失节点");
         Click(details.Mode);
@@ -463,6 +534,9 @@ internal static class CanvasChecks
         Require(w.CurrentPageHost.ActualWidth >= 240 - pixel && w.FolderPanel.ActualWidth >= 126 - pixel &&
             w.CurrentPageHost.ActualWidth + w.LeftRail.ActualWidth + w.RightRail.ActualWidth <= w.MinWidth, "窄窗口目录过宽");
         if (Environment.GetEnvironmentVariable("CC_SMALL") is string small) Snapshot(small);
+        var narrowCanvas = (CanvasPageView)vm.CurrentPage!;
+        narrowCanvas.CheckRelationOverlay(w);
+        Console.WriteLine("PASS  窄画布的关系弹层跨越侧栏，确认按钮完整可见");
         Console.WriteLine("PASS 9/17  目录按 Enter 打开画布，重复打开切回原标签");
         Wait(Task.WhenAll(w.ReadFolderAsync(root), w.ReadFolderAsync(b)));
         Require(Equals(w.FolderTitle.ToolTip, b) && tree.Items.Count == 1 && text.Content == "灯塔旧址"

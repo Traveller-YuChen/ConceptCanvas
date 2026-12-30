@@ -14,16 +14,35 @@ namespace ConceptCanvas.Dialogs
             DataContext = targetTabStrip;
             var prefs = BrowserPreferences.Current;
             Independent.SelectedIndex = Math.Clamp(prefs.DuplicateMode, 0, 3);
+            WarnCrossLibraryCut.IsChecked = prefs.WarnCrossLibraryCut;
             GlobalContent.IsChecked = prefs.GlobalContent;
             GlobalDeep.IsChecked = prefs.GlobalDeep;
             ProjectContent.IsChecked = prefs.ProjectContent;
             ProjectDeep.IsChecked = prefs.ProjectDeep;
             Independent.SelectionChanged += SaveImportSettings;
-            foreach (var option in new[] { GlobalContent, GlobalDeep, ProjectContent, ProjectDeep })
+            foreach (var option in new[] { GlobalContent, GlobalDeep, ProjectContent, ProjectDeep, WarnCrossLibraryCut })
                 option.Click += SaveImportSettings;
             PickLibrary.IsEnabled = !LibraryRoot.Overridden;
             LibraryPath.Text = (LibraryRoot.Overridden ? "环境变量指定 " : "") + LibraryRoot.Resolve();
-            Loaded += (_, _) => WorkspaceOptions.DataContext = Owner;
+            Loaded += (_, _) =>
+            {
+                WorkspaceOptions.DataContext = Owner;
+                if (Owner is Shell.MainWindow host) CapacityInput.Text = host.HistoryCapacity.ToString();
+            };
+        }
+
+        private void ApplyCapacity(object sender, RoutedEventArgs e)
+        {
+            if (Owner is not Shell.MainWindow host) return;
+            if (!int.TryParse(CapacityInput.Text, out int value) || value < 1)
+            {
+                CapacityHint.Text = "请输入大于零的整数。";
+                CapacityInput.SelectAll();
+                CapacityInput.Focus();
+                return;
+            }
+            host.SetHistoryCapacity(value);
+            CapacityHint.Text = $"已应用到本次运行的所有画布，每个栈最多 {value} 步。";
         }
 
         private void OpenMaintenance(object sender, RoutedEventArgs e) =>
@@ -36,6 +55,7 @@ namespace ConceptCanvas.Dialogs
                 BrowserPreferences.Save(BrowserPreferences.Current with
                 {
                     DuplicateMode = Independent.SelectedIndex,
+                    WarnCrossLibraryCut = WarnCrossLibraryCut.IsChecked == true,
                     GlobalContent = GlobalContent.IsChecked == true, GlobalDeep = GlobalDeep.IsChecked == true,
                     ProjectContent = ProjectContent.IsChecked == true, ProjectDeep = ProjectDeep.IsChecked == true
                 });

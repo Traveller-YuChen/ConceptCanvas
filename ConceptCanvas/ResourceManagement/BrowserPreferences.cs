@@ -5,7 +5,7 @@ namespace ConceptCanvas.ResourceManagement;
 
 internal sealed record BrowserPreferences(string Location = "主页", string? Project = null,
     bool GlobalContent = false, bool GlobalDeep = false, bool ProjectContent = false, bool ProjectDeep = false,
-    int DuplicateMode = 0)
+    int DuplicateMode = 0, bool WarnCrossLibraryCut = true)
 {
     private static readonly string FileName = LibraryRoot.Overridden
         ? Path.Combine(AppContext.BaseDirectory, ".runtime-data", "browser.json")

@@ -924,7 +924,9 @@ internal static class ResourceChecks
         store.Transfer(null, null, "images/定稿", "images", null, true, "副本");
         var duplicate = store.ListImages().Single(i => i.RelativePath.Contains("副本"));
         Check(duplicate.Id != oldId && duplicate.Checksum == moved.Checksum, "复制目录共享原图 ID");
-        store.Transfer(null, a, "images/定稿/立绘", "设定", moved, false);
+        try { store.Transfer(null, a, "images/定稿/立绘", "设定", moved, false); throw new Exception("允许剪切全局原图到项目"); }
+        catch (IOException) { }
+        store.Transfer(null, a, "images/定稿/立绘", "设定", moved, true);
         store.Annotate(a, store.ListImages(a).Single(i => i.Folder == "设定"), Annotation.Parse("重要", "设定备注"));
         store.Transfer(a, a, "设定", "设定/草案", moved, true);
         store.Transfer(a, a, "设定/草案", "", null, false, "备选");
@@ -970,6 +972,26 @@ internal static class ResourceChecks
             Path.GetDirectoryName(imported.Result.RelativePath) == Path.Combine("images", "定稿", "立绘"), "导入目标子库错误");
         Console.WriteLine("PASS  冷读修复失效路径与指定子库导入");
         Console.WriteLine("PASS  实体及虚拟子库、复制、剪切、重命名、跨库引用、旧画布冷读与索引失败回滚");
+        store.Transfer(a, a, "备选副本", "备选副本", moved, false, "甲的别名");
+        store.Transfer(a, b, "备选副本", "乙副本", moved, true);
+        store.Transfer(b, b, "乙副本", "乙移动", moved, false);
+        Check(store.ListImages(b).Single(i => i.Folder == "乙移动").Alias == "甲的别名" &&
+            store.Catalog(b).Get(oldId, "乙移动").Tags.Contains("重要") &&
+            store.Catalog(a).Get(oldId, "备选副本").Note == "设定备注", "复制或同项目剪切丢失附加信息");
+        store.Transfer(b, a, "乙移动", "甲移动", moved, false);
+        Check(store.Catalog(a).Get(oldId, "甲移动").Note == "设定备注" &&
+            store.Catalog(b).Get(oldId, "乙移动").Note == "", "跨项目移动残留源备注");
+        store.Transfer(a, b, "备选副本", "", null, false);
+        Check(!store.Folders(a).Contains("备选副本") && store.Catalog(b).Get(oldId, "备选副本").Note == "设定备注" &&
+            store.ListImages(b).Single(i => i.Folder == "备选副本").Alias == "甲的别名", "虚拟目录转移失败");
+        store.CreateFolder(null, "images", "副本测试");
+        var copied = manager.CopyOriginalsAsync(b, [("备选副本", oldId)], "images/副本测试",
+            _ => throw new Exception("不应冲突"));
+        wait(copied);
+        Check(copied.Result.Items.Single().Result == "导入" &&
+            store.ListImages().Any(i => i.Id != oldId && i.RelativePath.Contains("副本测试") &&
+                i.Caption == store.Find(oldId)!.Caption && i.Checksum == moved.Checksum), "项目复制到全局未使用当前原图");
+        Console.WriteLine("PASS  同项目及跨项目附加信息、虚拟目录与全局副本");
         string broken = Path.GetFullPath("升级回滚");
         Directory.CreateDirectory(broken);
         using (var db = new Sqlite(Path.Combine(broken, "resources.db")))
@@ -1165,9 +1187,36 @@ internal static class ResourceChecks
         browser.Navigate("项目资源库/剪切测试");
         Check(browser.Entries.Single().Image?.Id == asset.Id && manager.Store.ListImages(isolated.ProjectRoot).Count == 1,
             "剪切引用时产生了额外副本");
+        var savedPreferences = BrowserPreferences.Current;
+        Check(new BrowserPreferences().WarnCrossLibraryCut, "跨层剪切默认未提醒");
+        BrowserPreferences.Save(savedPreferences with { WarnCrossLibraryCut = false });
+        var projectEntry = browser.Entries.Single();
+        browser.CaptureEntries([item], true);
+        wait(browser.PasteAsync(ResourcePageView.Project));
+        Check(manager.Store.ListImages(isolated.ProjectRoot).Count == 1, "关闭弹窗后允许全局剪切到项目");
+        browser.CaptureEntries([projectEntry], true);
+        wait(browser.PasteAsync(ResourcePageView.Global));
+        Check(manager.Store.ListImages().Count == 1 && manager.Store.ListImages(isolated.ProjectRoot).Count == 1,
+            "关闭弹窗后允许项目剪切到全局");
+        BrowserPreferences.Save(savedPreferences);
+        string previous = isolated.ProjectRoot!;
+        isolated.SetProject(Path.GetFullPath("项目丙"));
+        wait(browser.ReloadAsync());
+        wait(browser.PasteAsync(ResourcePageView.Project));
+        Check(manager.Store.ListImages(previous).Count == 0 && manager.Store.ListImages(isolated.ProjectRoot).Single().Id == asset.Id,
+            "被拦截的剪切未保留或跨项目粘贴错误");
+        browser.Navigate(ResourcePageView.Project);
         wait(browser.TransferAsync([browser.Entries.Single()], ResourcePageView.Global, false));
         Check(browser.Location == "全局资源库/images" && browser.Snapshot().Selected.Length == 1 &&
             File.Exists(stored), "项目拖回全局应只定位原图");
+        var targetProject = isolated.ProjectRoot!;
+        manager.Store.Transfer(targetProject, targetProject, "", "另一处", asset, true);
+        browser.CaptureEntries([new("甲", ResourcePageView.Project, asset), new("乙", ResourcePageView.Project + "/另一处", asset)], true);
+        wait(browser.PasteAsync(ResourcePageView.Project + "/合并目标"));
+        wait(browser.PasteAsync(ResourcePageView.Project + "/重试目标"));
+        var pathsAfterRetry = manager.Store.ListImages(targetProject).Select(i => i.Folder).ToHashSet();
+        Check(pathsAfterRetry.SetEquals(["合并目标", "重试目标"]), "部分完成后重试仍然处理已移动项");
+        Console.WriteLine("PASS  跨项目剪切、双向拦截与多选冲突后重试");
         Console.WriteLine("PASS  跨库粘贴、剪切项目引用与定位原图");
         browser.Navigate(ResourcePageView.Home);
         host.Close();
@@ -1200,6 +1249,16 @@ internal static class ResourceChecks
         var center = new System.Windows.Point(canvas.Viewport.ActualWidth / 2, canvas.Viewport.ActualHeight / 2);
         wait(canvas.ImportImagesAsync([bad], center));
         Check(canvas.ImageNotice.IsVisible && page.Elements.Count == 0, "损坏图片不应创建元素");
+        Check(canvas.InsertImages([asset, asset]) && page.UndoCount == 1 && page.Elements.Count == 2 &&
+            canvas.NavigateHistory(false) && page.Elements.Count == 0, "资源多选插入未合并");
+        wait(canvas.ImportImagesAsync([file, bad, second], center));
+        var batch = page.Elements.ToArray();
+        Check(batch.Length == 2 && canvas.ImageNotice.IsVisible && page.UndoCount == 1 &&
+            canvas.NavigateHistory(false) && page.Elements.Count == 0 && File.Exists(stored), "部分导入撤销错误");
+        wait(canvas.ImportImagesAsync([bad], center));
+        Check(page.RedoCount == 1 && canvas.NavigateHistory(true) && page.Elements.SequenceEqual(batch) &&
+            canvas.NavigateHistory(false), "失败导入清空重做或重做改变顺序");
+        Console.WriteLine("PASS  图片批量插入、部分成功、整批撤销重做与原图保留");
         wait(canvas.ImportImagesAsync([file, second], center));
         var images = canvas.World.Children.OfType<ImageElementView>().ToArray();
         Check(images.Length == 2 && images[0].Model.Id != images[1].Model.Id &&
@@ -1341,7 +1400,7 @@ internal static class ResourceChecks
         Check(vm.CurrentPage == view && model.Elements.OfType<CanvasImage>().Single().ResourceId == asset.Id,
             "资源管理器插入未复用图片");
         var original = new CanvasTable { ColumnWidths = [100], RowHeights = [40], Cells = [["人物"]] };
-        manager.CopyTable(original);
+        CanvasClipboard.CopyTable(original);
         Check(tool.IsVisible && view.InsertResource(null), "画布端整表插入失败");
         var inserted = model.Elements.OfType<CanvasTable>().Single();
         Check(inserted.Id != original.Id && inserted.ColumnWidths != original.ColumnWidths, "表格未独立复制");
@@ -1384,6 +1443,15 @@ internal static class ResourceChecks
             imageDrop.Y + imageDrop.Height / 2));
         Check(vm.TabManager.SelectedItem == destination && imageDrop.ResourceId == asset.Id &&
               (actual - drop).Length < .01 && model.Elements.Count == countBefore + 1, "图片落点或资源引用错误");
+        var picture = view.World.Children.OfType<ImageElementView>().Single(i => i.Model == imageDrop);
+        var sizeBefore = (picture.Width, picture.Height);
+        wait(view.PreviewImageAsync(picture));
+        var canvasPreview = window.OwnedWindows.OfType<ImagePreviewWindow>().Single();
+        wait(canvasPreview.ShowImageAsync(0));
+        Check(canvasPreview.Picture.Source != null && sizeBefore == (picture.Width, picture.Height),
+            "预览未显示或改变了画布图片尺寸");
+        canvasPreview.Close();
+        Console.WriteLine("PASS  画布图片独立预览与原尺寸保护");
         wait(vm.Navigation.SelectTabAsync(docked));
         wait(window.MoveResourceAsync(MainWindow.HostPosition.Window, below));
         tool = window.ResourceTool!;
@@ -1393,13 +1461,13 @@ internal static class ResourceChecks
         foreach (var extra in extraTabs) wait(vm.Navigation.CloseTabAsync(extra));
         var savedCamera = view.Camera.Matrix;
         view.Camera.Matrix = new System.Windows.Media.Matrix(1.5, 0, 0, 1.5, 22, -38);
-        Check(view.PlaceResource(new ResourceDrag(null, manager.TableCopy()), drop), "表格拖放失败");
+        Check(view.PlaceResource(new ResourceDrag(null, CanvasClipboard.TableCopy()), drop), "表格拖放失败");
         var copyDrop = model.Elements.OfType<CanvasTable>().Last();
         var tableCenter = view.Camera.Transform(new System.Windows.Point(copyDrop.X + 12 + copyDrop.ColumnWidths.Sum() / 2,
             copyDrop.Y + 12 + copyDrop.RowHeights.Sum() / 2));
         Check(copyDrop.Id != inserted.Id && (tableCenter - drop).Length < .01, "表格副本或缩放后的落点错误");
         view.Camera.Matrix = new System.Windows.Media.Matrix(.25, 0, 0, .25, 0, 0);
-        Check(!view.PlaceResource(new ResourceDrag(null, manager.TableCopy()), drop), "低倍率错误放置表格");
+        Check(!view.PlaceResource(new ResourceDrag(null, CanvasClipboard.TableCopy()), drop), "低倍率错误放置表格");
         view.Camera.Matrix = savedCamera;
         Move(MainWindow.HostPosition.Tab);
         var existing = vm.TabManager.SelectedItem!;

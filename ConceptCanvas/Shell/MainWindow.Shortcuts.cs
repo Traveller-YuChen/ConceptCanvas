@@ -18,6 +18,7 @@ public partial class MainWindow
 
     private void GuideAreaChanged(object sender, SizeChangedEventArgs e)
     {
+        History.ClampTo(GuideArea);
         Guide.MaxHeight = Math.Max(230, GuideArea.ActualHeight * 0.9);
         ClampGuide(GuideOffset.X, GuideOffset.Y);
     }
@@ -39,6 +40,7 @@ public partial class MainWindow
     private void ToggleNotices(object sender, RoutedEventArgs e)
     {
         if (Guide.IsVisible) ToggleGuide(sender, e);
+        HideHistory();
         Notices.SetOpen(!Notices.IsOpen);
     }
 
@@ -53,6 +55,7 @@ public partial class MainWindow
         }
 
         Notices.SetOpen(false);
+        HideHistory();
         _previousFocus = Keyboard.FocusedElement;
         Guide.Visibility = Visibility.Visible;
         Guide.StartSearch();
@@ -70,6 +73,12 @@ public partial class MainWindow
     {
         base.OnPreviewKeyDown(e);
         if (e.Handled) return;
+        if (History.IsVisible && e.Key == Key.Escape && History.IsKeyboardFocusWithin)
+        {
+            HideHistory();
+            e.Handled = true;
+            return;
+        }
         if (Notices.IsOpen && e.Key == Key.Escape)
         {
             Notices.SetOpen(false);
@@ -87,11 +96,17 @@ public partial class MainWindow
             return;
         }
 
-        // Selection survives focus moving from the canvas to the window or tab strip.
+        if (e.Key == Key.Escape && CurrentPageHost.Content is CanvasPageView dragging && dragging.CancelActiveGesture())
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // A retained selection does not grant the window permission to delete.
         var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (key is Key.Delete or Key.Back && modifiers == ModifierKeys.None &&
             !Guide.IsVisible && !LeftRail.IsKeyboardFocusWithin && !RightRail.IsKeyboardFocusWithin && e.OriginalSource is not TextBoxBase &&
-            CurrentPageHost.Content is CanvasPageView canvas && !canvas.Details.IsKeyboardFocusWithin)
+            CurrentPageHost.Content is CanvasPageView canvas && canvas.Viewport.IsKeyboardFocusWithin)
         {
             e.Handled = canvas.TryDeleteSelection();
             return;
@@ -150,6 +165,7 @@ public partial class MainWindow
             _viewModel.PageManager.TryGetController(tab.PageId, out var controller) &&
             controller?.View is CanvasPageView canvas)
         {
+            if (canvas.GestureActive) return false;
             if (canvas.Importing)
             {
                 MessageBox.Show(this, "图片正在导入，请完成后再关闭。", "导入图片");

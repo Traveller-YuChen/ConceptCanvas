@@ -195,15 +195,7 @@ public partial class ResourcePageView
                 await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             }
             if (shell.TabManager.SelectedItem != target || shell.CurrentPage is not CanvasPageView canvas) return;
-            var center = new System.Windows.Point(canvas.Viewport.ActualWidth / 2, canvas.Viewport.ActualHeight / 2);
-            int placed = 0;
-            foreach (var image in selection)
-            {
-                if (!canvas.PlaceResource(new ResourceDrag(image, null), center)) break;
-                center.Offset(24, 24);
-                placed++;
-            }
-            if (placed != selection.Length)
+            if (!canvas.InsertImages(selection))
                 Status.Text = "请先结束当前画布操作。";
             else Status.Text = $"已插入「{target.Title}」";
         }

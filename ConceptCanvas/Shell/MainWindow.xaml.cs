@@ -10,6 +10,7 @@ namespace ConceptCanvas.Shell
     {
         private readonly MainWindowViewModel _viewModel;
 
+        private bool _lastMaximized;
         private int _testTabCount;
         private NewTabWindow? _newTabWindow;
         private SettingsWindow? _settingsWindow;
@@ -20,6 +21,12 @@ namespace ConceptCanvas.Shell
             _viewModel = new MainWindowViewModel();
             InitializeComponent();
 
+            StateChanged += (_, _) =>
+            {
+                if (WindowState == WindowState.Minimized) return;
+                _lastMaximized = WindowState == WindowState.Maximized;
+                MaximizeButton.Content = _lastMaximized ? "❐" : "☐";
+            };
             Notices.CountChanged += count =>
             {
                 UnreadBadge.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -33,6 +40,7 @@ namespace ConceptCanvas.Shell
                 if (change.PropertyName == nameof(MainWindowViewModel.CurrentPage))
                 {
                     RefreshRails();
+                    UpdateHistoryPage();
                     Dispatcher.InvokeAsync(HighlightFile);
                 }
             };

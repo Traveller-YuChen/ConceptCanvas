@@ -10,6 +10,7 @@ namespace ConceptCanvas.CanvasEditor;
 // The whole edge uses world coordinates, just like the cards on the layer above.
 internal sealed class CanvasEdgeView : Canvas
 {
+    private static readonly double[] LabelPositions = [.5, .4, .6, .3, .7];
     private readonly PathGeometry _curve = new();
     private readonly System.Windows.Shapes.Path _line = new() { StrokeThickness = 1.8 };
     private readonly Polygon _arrow = new();
@@ -68,24 +69,80 @@ internal sealed class CanvasEdgeView : Canvas
         Visibility = direction.Length < 1 ? Visibility.Collapsed : Visibility.Visible;
         if (Visibility == Visibility.Collapsed) return;
         direction.Normalize();
-        var control = a + (b - a) / 2 + new Vector(-direction.Y, direction.X) * offset;
+        _text.Text = Edge.Label;
+        _label.ToolTip = Edge.Label;
+        _label.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        _curve.Figures.Clear();
+
+        // Bend around the midpoint of the exposed span, not the two element centres.
+        var first = Boundary(From, b);
+        var last = Boundary(To, a);
+        var control = first + (last - first) / 2 + new Vector(-direction.Y, direction.X) * offset;
         var start = Boundary(From, control);
         var end = Boundary(To, control);
-        _curve.Figures.Clear();
-        _curve.Figures.Add(new PathFigure(start, new[] { new QuadraticBezierSegment(control, end, true) }, false));
-
         var tangent = end - control;
-        if (tangent.Length < 1 || offset == 0) tangent = direction;
+        if (tangent.Length > 1 && Vector.Multiply(last - first, direction) > 12 &&
+            !From.Bounds.Contains(control) && !To.Bounds.Contains(control) && PlaceArrow(end, tangent))
+        {
+            foreach (double t in LabelPositions)
+            {
+                var point = control + (start - control) * ((1 - t) * (1 - t)) + (end - control) * (t * t);
+                var bounds = LabelBounds(point);
+                bounds.Inflate(2, 2);
+                if (From.Bounds.IntersectsWith(bounds) || To.Bounds.IntersectsWith(bounds) ||
+                    new Rect(end, end - tangent / tangent.Length * 11).IntersectsWith(bounds)) continue;
+                _curve.Figures.Add(new PathFigure(start, new[] { new QuadraticBezierSegment(control, end, true) }, false));
+                PlaceLabel(point);
+                return;
+            }
+        }
+        RouteOutside(direction, offset);
+    }
+
+    internal Rect LabelBounds(Point center) => new(center.X - _label.DesiredSize.Width / 2,
+        center.Y - _label.DesiredSize.Height / 2, _label.DesiredSize.Width, _label.DesiredSize.Height);
+
+    private void PlaceLabel(Point center)
+    {
+        LabelCenter = center;
+        var bounds = LabelBounds(center);
+        SetLeft(_label, bounds.Left);
+        SetTop(_label, bounds.Top);
+    }
+
+    private bool PlaceArrow(Point end, Vector tangent)
+    {
         tangent.Normalize();
         var tail = end - tangent * 10;
         var wing = new Vector(-tangent.Y, tangent.X) * 4.5;
         _arrow.Points = new PointCollection { end, tail + wing, tail - wing };
+        var bounds = new Rect(tail + wing, tail - wing);
+        bounds.Union(end);
+        return !bounds.IntersectsWith(From.Bounds) && !bounds.IntersectsWith(To.Bounds);
+    }
 
-        LabelCenter = control + ((start - control) + (end - control)) / 4;
-        _text.Text = Edge.Label;
-        _label.ToolTip = Edge.Label;
-        _label.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-        SetLeft(_label, LabelCenter.X - _label.DesiredSize.Width / 2);
-        SetTop(_label, LabelCenter.Y - _label.DesiredSize.Height / 2);
+    // When the gap cannot fit the caption, use a lane beyond both rectangles.
+    private void RouteOutside(Vector direction, double offset)
+    {
+        var a = From.Bounds;
+        var b = To.Bounds;
+        bool vertical = a.Bottom <= b.Top || b.Bottom <= a.Top;
+        if (!vertical && a.Right > b.Left && b.Right > a.Left)
+            vertical = Math.Abs(direction.Y) >= Math.Abs(direction.X);
+        double sign = (vertical ? -direction.Y : direction.X) * offset < 0 ? -1 : 1;
+        var normal = vertical ? new Vector(sign, 0) : new Vector(0, sign);
+        double Extent(Rect r) => vertical ? r.Width / 2 : r.Height / 2;
+        var start = From.Center + normal * (Extent(a) + 3);
+        var end = To.Center + normal * (Extent(b) + 3);
+        var size = _label.DesiredSize;
+        double gap = 18 + (vertical ? size.Width : size.Height) / 2 + Math.Abs(offset);
+        double delta = Vector.Multiply(end - start, normal);
+        var p = start + normal * (Math.Max(delta, 0) + gap);
+        var q = end + normal * (Math.Max(-delta, 0) + gap);
+        _curve.Figures.Add(new PathFigure(start, new PathSegment[] {
+            new LineSegment(p, true), new LineSegment(q, true), new LineSegment(end, true)
+        }, false));
+        PlaceArrow(end, -normal);
+        PlaceLabel(p + (q - p) / 2);
     }
 }
