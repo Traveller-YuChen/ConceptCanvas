@@ -18,6 +18,12 @@ internal sealed partial class ResourceManager
     private CanvasEditor.CanvasTable? _table;
     internal event Action? ImagesChanged;
 
+    internal Task MergeAsync(string batch, string hash, ResourceStore.MergeOption[] options, Guid keep) => Task.Run(() =>
+    {
+        lock (_importGate) Store.Merge(batch, hash, options, keep);
+        ImagesChanged?.Invoke();
+    });
+
     internal event Action<Guid>? Used;
     private Task _usage = Task.CompletedTask;
     internal void RememberUse(Guid id)
@@ -106,7 +112,7 @@ internal sealed partial class ResourceManager
         return Convert.ToHexString(SHA256.HashData(input));
     }
 
-    private static ImageResource Inspect(Stream input, Guid id, string name)
+    internal static ImageResource Inspect(Stream input, Guid id, string name)
     {
         string hash = Digest(input);
         input.Position = 0;
@@ -125,12 +131,28 @@ internal sealed partial class ResourceManager
             Path.Combine("images", $"{id:N}-{hash}{extension}"), name);
     }
 
+    internal static bool MatchesImageName(ImageResource image, string relative)
+    {
+        string stored = Path.GetFileNameWithoutExtension(relative).Split('~')[0] + Path.GetExtension(relative);
+        bool legacy = image.Checksum.StartsWith(image.Id.ToString("N"), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(stored, image.Checksum + image.Extension, StringComparison.OrdinalIgnoreCase);
+        return legacy || string.Equals(stored, Path.GetFileName(image.RelativePath), StringComparison.OrdinalIgnoreCase);
+    }
+
     private BitmapSource Load(Guid id, int level)
     {
         LibraryRoot.Check(Root);
         ImageResource? known;
-        try { known = Store.Find(id); }
+        bool deleted = false;
+        try
+        {
+            known = Store.Find(id);
+            if (known == null) deleted = Store.IsDeleted(id);
+        }
         catch (IOException) { known = null; }
+        if (deleted)
+            throw new FileNotFoundException("图片已移入资源回收站，恢复原图后可重新显示。");
+        id = known?.Id ?? id;
         string? relative = known?.RelativePath;
         if ((relative == null || !File.Exists(LibraryRoot.ImageFile(Root, relative))) && Directory.Exists(_images))
         {
@@ -143,11 +165,8 @@ internal sealed partial class ResourceManager
         if (relative == null) throw new FileNotFoundException("找不到图片资源。");
         using var input = Open(LibraryRoot.ImageFile(Root, relative));
         var image = Inspect(input, id, known?.Name ?? "");
-        string stored = Path.GetFileNameWithoutExtension(relative).Split('~')[0] + Path.GetExtension(relative);
-        bool legacy = image.Checksum.StartsWith(id.ToString("N"), StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(stored, image.Checksum + image.Extension, StringComparison.OrdinalIgnoreCase);
-        if ((!legacy && !string.Equals(stored, Path.GetFileName(image.RelativePath), StringComparison.OrdinalIgnoreCase)) ||
-            (known != null && image.Checksum != known.Checksum)) throw new InvalidDataException("图片资源校验失败。");
+        if (!MatchesImageName(image, relative) || (known != null && image.Checksum != known.Checksum))
+            throw new InvalidDataException("图片资源校验失败。");
         var bitmap = Decode(input, image, level);
         if (known != null && known.RelativePath != relative)
         {

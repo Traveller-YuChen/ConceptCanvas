@@ -136,6 +136,7 @@ internal sealed partial class ResourceStore
             else if (file != null)
                 TransferFile(db, file, target, copy, rename, undo);
             else TransferDirectory(db, source, target, copy, undo);
+            if (targetProject == null && !copy) RetireUncheck(db, source, file?.Id);
             db.Run("COMMIT");
         }
         catch
@@ -213,6 +214,25 @@ internal sealed partial class ResourceStore
         Remember(db, pid, target);
     }
 
+    private static string AvailableName(string caption, HashSet<string> names)
+    {
+        string name = caption;
+        for (int n = 2; names.Contains(name); n++)
+            name = $"{Path.GetFileNameWithoutExtension(caption)} ({n}){Path.GetExtension(caption)}";
+        return name;
+    }
+
+    private static HashSet<string> FolderNames(Sqlite db, string parent, string? except)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        db.Query("SELECT Id,Path,Name FROM Resources WHERE Kind='Image' AND substr(Path,1,length(?))=? COLLATE NOCASE", col =>
+        {
+            if (string.Equals(Path.GetDirectoryName(col(1)), parent, StringComparison.OrdinalIgnoreCase) && col(0) != except)
+                names.Add(col(2).Length == 0 ? Path.GetFileName(col(1)) : col(2));
+        }, parent, parent);
+        return names;
+    }
+
     private void TransferFile(Sqlite db, ImageResource item, string folder, bool copy, string? rename, Stack<Action> undo)
     {
         string id = item.Id.ToString("N");
@@ -226,18 +246,11 @@ internal sealed partial class ResourceStore
             throw new IOException("重命名时请保留图片格式。");
         string dir = LibraryRoot.Managed(root, folder);
         if (!Directory.Exists(dir)) throw new IOException("目标目录不存在。");
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string parent = Path.GetRelativePath(root, dir);
-        db.Query("SELECT Id,Path,Name FROM Resources WHERE Kind='Image' AND substr(Path,1,length(?))=?", col =>
-        {
-            if (Path.GetDirectoryName(col(1)) == parent && (copy || col(0) != id))
-                names.Add(col(2).Length == 0 ? Path.GetFileName(col(1)) : col(2));
-        }, parent, parent);
+        var names = FolderNames(db, Path.GetRelativePath(root, dir), copy ? null : id);
         if (names.Contains(name))
         {
             if (!copy) throw new IOException("目标已有同名图片，请先重命名。");
-            for (int i = 2; names.Contains(name); i++)
-                name = $"{Path.GetFileNameWithoutExtension(item.Caption)} ({i}){Path.GetExtension(item.Caption)}";
+            name = AvailableName(item.Caption, names);
         }
         string leaf = Path.GetFileName(old);
         if (copy) { id = Guid.NewGuid().ToString("N"); leaf = id + "-" + item.Checksum + item.Extension; }

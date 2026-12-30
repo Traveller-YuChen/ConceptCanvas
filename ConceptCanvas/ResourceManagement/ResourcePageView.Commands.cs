@@ -85,11 +85,13 @@ public partial class ResourcePageView
         catch (Exception ex) { MessageBox.Show(Window.GetWindow(this), ex.Message, "添加失败"); }
     }
 
-    private enum ImportAction { Files, Directory, History, Duplicates, ScanHere, ScanAll }
+    private enum ImportAction { Files, Directory, History, Duplicates, Ignored, Recycle, Organize, ScanHere, ScanAll }
     private static readonly (ImportAction Action, string Title)[] ImportActions =
     [
         (ImportAction.Files, "导入图片…"), (ImportAction.Directory, "导入目录…"),
         (ImportAction.History, "导入历史"), (ImportAction.Duplicates, "重复资源"),
+        (ImportAction.Ignored, "已忽略记录"), (ImportAction.Recycle, "回收站…"),
+        (ImportAction.Organize, "整理 Uncheck…"),
         (ImportAction.ScanHere, "扫描当前位置…"), (ImportAction.ScanAll, "扫描全局库…")
     ];
 
@@ -103,6 +105,32 @@ public partial class ResourcePageView
             {
                 try
                 {
+                    if (action == ImportAction.Organize)
+                    {
+                        var owner = Window.GetWindow(this);
+                        if (MessageBox.Show(owner, "按原始导入时间整理系统管理的 Uncheck 图片？同名图片会自动编号，项目引用保留。",
+                            "整理 Uncheck", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                        Import.IsEnabled = false;
+                        try
+                        {
+                            var result = await ResourceManager.Shared.OrganizeAsync(CancellationToken.None);
+                            await ReloadAsync(result.Summary);
+                            if (result.Errors.Count > 0)
+                                MessageBox.Show(owner, string.Join("\n", result.Errors.Take(8).Prepend(result.Summary)), "整理结果");
+                        }
+                        finally { Import.IsEnabled = true; }
+                        return;
+                    }
+                    if (action == ImportAction.Recycle)
+                    {
+                        new RecycleWindow(ResourceManager.Shared) { Owner = Window.GetWindow(this) }.ShowDialog();
+                        return;
+                    }
+                    if (action == ImportAction.Ignored)
+                    {
+                        new ImportHistoryWindow(ResourceManager.Shared.Store) { Owner = Window.GetWindow(this) }.ShowDialog();
+                        return;
+                    }
                     if (action is ImportAction.History or ImportAction.Duplicates)
                     {
                         var store = ResourceManager.Shared.Store;
@@ -119,7 +147,8 @@ public partial class ResourcePageView
                             [], true) { Owner = Window.GetWindow(this) };
                         scan.ShowDialog();
                         if (scan.Batch != null)
-                            new ImportHistoryWindow(scan.Batch) { Owner = Window.GetWindow(this) }.ShowDialog();
+                            new ImportHistoryWindow(ResourceManager.Shared.Store,
+                                [new(scan.Batch.Id, scan.Batch.Target, scan.Batch.Summary, true)], true) { Owner = Window.GetWindow(this) }.ShowDialog();
                         return;
                     }
                     string[] paths;

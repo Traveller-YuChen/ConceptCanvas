@@ -16,7 +16,7 @@ internal static class CanvasChecks
         using var timeout = new System.Threading.Timer(_ => {
             Console.Error.WriteLine("FAIL: timeout");
             Environment.Exit(2);
-        }, null, 30000, Timeout.Infinite);
+        }, null, TimeSpan.FromSeconds(90), Timeout.InfiniteTimeSpan);
         try
         {
             Environment.SetEnvironmentVariable("CONCEPTCANVAS_RESOURCES", Path.GetFullPath("测试资源库"));

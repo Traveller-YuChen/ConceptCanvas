@@ -10,6 +10,658 @@ namespace ConceptCanvas.CanvasEditor;
 
 internal static class ResourceChecks
 {
+    private sealed class TestClock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static void CheckExpiry(string file, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("到期测试库"));
+        var store = manager.Store;
+        var clock = new TestClock();
+        var plan = store.Schedule(Job.Recycle).Plan;
+        JobResult Run() => store.ExpireBackups(plan, clock, default, () => { });
+        Check(!plan.Enabled && plan.Retention == 30 && Run().State == "已跳过", "默认清理未关闭");
+        ImageResource Add()
+        {
+            var task = manager.ImportAsync(file, true);
+            wait(task);
+            return task.Result;
+        }
+        var images = Enumerable.Range(0, 5).Select(_ => Add()).ToArray();
+        store.Link(Path.GetFullPath("预告项目"), images[0].Id, "人物", "引用保护");
+        store.Trash(store.PlanTrash(images));
+        plan = plan with { Enabled = true };
+        store.Configure(plan);
+        clock.Now = DateTimeOffset.UtcNow.AddDays(28);
+        Check(Run().Count == 0 && store.Notices().Count == 0, "提前预告");
+        clock.Now = clock.Now.AddDays(12);
+        var result = Run();
+        Check(result.State == "成功" && result.Count == 0 && store.Notices().Count == 1, "补发预告异常 " + result.Detail);
+        var notice = store.Notices().Single();
+        var window = new RecycleWindow(manager, notice.Key) { Opacity = 0 };
+        window.Show();
+        wait(window.Pending);
+        Check(window.Entries.Items.Count == 4 && notice.Automatic, "预告未排除引用或定位异常");
+        window.Close();
+        var rows = store.BinItems().ToDictionary(r => r.Original!.Id);
+        string Backup(int n) => LibraryRoot.BackupFile(manager.Root, rows[images[n].Id].Leaf);
+        store.Restore(rows[images[1].Id], false);
+        clock.Now = clock.Now.AddHours(23);
+        Check(Run().Count == 0 && store.Notices().Count == 1 && store.WarnedLeaves(notice.Key).Count == 3,
+            "重复预告、恢复失效或宽限期异常");
+        store.UpdateNotices(null, true);
+        File.WriteAllText(Backup(2), "损坏");
+        File.SetLastWriteTimeUtc(Backup(3), DateTime.UtcNow.AddDays(-3));
+        clock.Now = clock.Now.AddHours(1);
+        result = Run();
+        Check(result.Count == 1 && !File.Exists(Backup(4)) && File.Exists(Backup(0)) && File.Exists(Backup(2)) &&
+            File.Exists(Backup(3)) && store.ListImages().Any(i => i.Id == images[1].Id), "清理范围错误 " + result.Detail);
+        Console.WriteLine("PASS  回收站预告定位、补发去重、引用保护、恢复、24 小时边界、损坏与变更保护");
+        var group = store.Notices().Single().Key;
+        plan = plan with { Retention = 31 };
+        store.Configure(plan);
+        clock.Now = clock.Now.AddDays(2);
+        Check(store.WarnedLeaves(group).Count == 0 && Run().Count == 0 && File.Exists(Backup(3)), "修改期限沿用旧预告");
+        store.Configure(plan with { Enabled = false });
+        clock.Now = clock.Now.AddDays(2);
+        Check(Run().Count == 0 && File.Exists(Backup(3)), "停用后旧任务仍清理");
+        Console.WriteLine("PASS  回收站期限变更、停用和过期计划拦截");
+    }
+
+    private static void CheckNotices(MainWindow window, string file, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("通知图库"));
+        var store = manager.Store;
+        void Import(string folder, params string[] paths) =>
+            wait(manager.ImportBatchAsync(new(paths, null, folder, false, new BrowserPreferences()),
+                _ => throw new Exception("意外冲突"), CancellationToken.None));
+        Import("images", file);
+        Import("images/copies", file);
+        Import("images/mixed", file, file + ".missing.png");
+        var rows = new ResourceStore(manager.Root).Notices();
+        Check(rows.Count == 3 && rows[0].Automatic && rows[0].Target == "errors" &&
+            rows[1].Target == "duplicates" && rows[2].Target == "batch" &&
+            rows.Skip(1).All(n => !n.Automatic), "导入通知分类或持久化异常" + string.Join("/", rows.Select(n => n.Summary + n.Target)));
+        var history = new ImportHistoryWindow(store, [store.NoticeBatch(rows[0].Key)!], false, true) { Opacity = 0 };
+        history.Show();
+        wait(history.Pending);
+        Check(history.Results.Items.Count == 1, "未筛选失败项");
+        history.Close();
+        store.UpdateNotices(rows[0].Id, true);
+        Check(store.Notices().Count == 2 && store.NoticeBatch(rows[0].Key) != null, "删除通知破坏批次");
+        Console.WriteLine("PASS  导入通知持久化、重复静默、失败项定位、独立删除与任务精确定位");
+
+        var panel = window.Notices;
+        var shared = ResourceManager.Shared.Store;
+        shared.UpdateNotices(null, true);
+        var editor = new System.Windows.Controls.TextBox();
+        window.GuideArea.Children.Add(editor);
+        window.Activate();
+        window.UpdateLayout();
+        editor.Focus();
+        void Post(bool automatic)
+        {
+            shared.Publish("测试导入", "测试", "batch", "已过期", "", automatic);
+            wait(Task.CompletedTask);
+            wait(panel.Pending);
+        }
+        Post(false);
+        Check(panel.Cards.Items.Count == 0 && window.UnreadBadge.Visibility == Visibility.Visible, "静默提醒异常");
+        Post(true);
+        Post(true);
+        var card = panel.Cards.Items.Cast<NoticePanel.Card>().Single();
+        Check(card.Count == 2 && editor.IsKeyboardFocusWithin, "提醒未合并或焦点丢失");
+        window.GuideArea.Children.Remove(editor);
+        card.Paused = true;
+        panel.Advance(61000);
+        Check(panel.Cards.Items.Count == 1, "悬停时卡片消失");
+        card.Paused = false;
+        panel.Advance(60000);
+        Check(panel.Cards.Items.Count == 0 && shared.Notices().Count == 3, "超时影响通知历史");
+        window.Bell.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(panel.Pending);
+        Check(panel.IsOpen && panel.Records.Items.Count == 3, "铃铛未打开通知");
+        panel.UnreadOnly.IsChecked = true;
+        wait(panel.OpenAsync(card.Latest));
+        Check(panel.Status.Text.Contains("失效") && panel.Records.Items.Count == 2, "失效通知或未读筛选异常");
+        panel.ReadAll.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(panel.Pending);
+        Check(panel.Records.Items.Count == 0 && shared.Notices().All(n => !n.Unread), "全部已读异常");
+        panel.UnreadOnly.IsChecked = false;
+        panel.SetOpen(false);
+        shared.UpdateNotices(null, true);
+        Console.WriteLine("PASS  通知不抢焦点、合并、暂停、超时、未读筛选、失效目标与全部已读");
+    }
+
+    private static void CheckJobs(string file, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("任务调度库"));
+        var store = manager.Store;
+        var window = new MaintenanceWindow(manager) { Opacity = 0 };
+        window.Show();
+        wait(window.Pending);
+        Check(window.Jobs.Items.Count == 8 && window.Limit.Text == "50", "任务默认值错误");
+        void Click(System.Windows.Controls.Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            wait(window.Pending);
+        }
+        window.Enabled.IsChecked = false;
+        window.Period.Text = "3";
+        Click(window.Save);
+        var saved = new ResourceStore(manager.Root).Schedule(Job.Uncheck);
+        Check(saved.Next == null && saved.Plan.Period == 3, "任务启停或持久化异常");
+        window.Period.Text = "0";
+        Click(window.Save);
+        Check(store.Schedule(Job.Uncheck).Plan.Period == 3, "无效周期写入");
+        Click(window.Reset);
+        Check(store.Schedule(Job.Uncheck).Plan == JobPlan.Default(Job.Uncheck), "默认值恢复失败");
+        window.Close();
+        DateTime now = DateTime.Now;
+        wait(manager.CheckScheduleAsync(now));
+        wait(manager.CheckScheduleAsync(now.AddDays(9)));
+        wait(manager.CheckScheduleAsync(now.AddDays(9)));
+        Check(store.JobHistory(Job.Uncheck).Count == 2 && store.JobHistory(Job.Scan).Count == 0 &&
+            store.JobHistory(Job.Audit).Count == 0, "错过多日未合并补跑或停用任务自动执行");
+        Console.WriteLine("PASS  调度窗口、设置校验、重开持久化、恢复默认、停用与多日补跑");
+        var first = manager.ImportAsync(file, true);
+        wait(first);
+        wait(manager.ImportAsync(file, true));
+        using var resume = new ManualResetEventSlim();
+        var begun = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scan = manager.RunJobAsync(Job.Scan, default, _ =>
+        {
+            begun.TrySetResult(true);
+            resume.Wait(4000);
+        });
+        wait(begun.Task.WaitAsync(TimeSpan.FromSeconds(4)));
+        try
+        {
+            var again = manager.RunJobAsync(Job.Scan);
+            wait(again);
+            Check(again.Result.State == "已跳过", "同一任务重入");
+            var audit = manager.RunJobAsync(Job.Audit);
+            wait(Task.Delay(50));
+            Check(!audit.IsCompleted, "维护任务并行写入");
+            manager.Cancel(Job.Audit);
+            wait(audit);
+            Check(audit.Result.State == "已取消", "排队任务未取消");
+            manager.Cancel(Job.Scan);
+        }
+        finally { resume.Set(); }
+        wait(scan);
+        Check(scan.Result.State == "已取消" && scan.Result.Batch!.State == "已取消" &&
+            store.JobHistory(Job.Scan).Single().Contains("已取消"), "扫描取消或历史错误");
+        var busy = Path.Combine(manager.Root, first.Result.RelativePath);
+        using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var blocked = manager.RunJobAsync(Job.Scan);
+            wait(blocked);
+            var alert = store.Notices().First();
+            Check(alert.Automatic && alert.Key == Job.Scan.ToString() && alert.Stamp != "" &&
+                store.JobHistory(Job.Scan, alert.Stamp).Count == 1, "通知未定位到本次失败");
+            var detail = new MaintenanceWindow(manager, Job.Scan, alert.Stamp) { Opacity = 0 };
+            detail.Show();
+            wait(detail.Pending);
+            Check(detail.History.Items.Count == 1, "任务通知显示了其他执行记录");
+            detail.Close();
+            Check(blocked.Result.State == "部分失败" && store.JobHistory(Job.Scan)[0].Contains("重试 1 次"), "文件占用重试错误");
+        }
+        Console.WriteLine("PASS  串行执行、同任务去重、等待与扫描取消、文件占用重试及部分失败");
+        var complete = manager.RunJobAsync(Job.Scan);
+        wait(complete);
+        string pending = complete.Result.Batch!.Id;
+        var empty = new ImportBatch(Guid.NewGuid().ToString("N"), "2020-01-01 00:00:00", "无关联历史");
+        store.BeginImport(empty);
+        empty.State = "完成";
+        store.SaveImport(empty, -1);
+        store.Clean(JobPlan.Default(Job.Imports), now.AddDays(200), default);
+        Check(store.History().Any(h => h.Id == pending) && !store.History().Any(h => h.Id == empty.Id),
+            "历史清理误删未处理组或遗留无关联批次");
+        var success = store.Schedule(Job.Scan).Success;
+        store.Clean(JobPlan.Default(Job.Logs), now.AddDays(31), default);
+        Check(success != null && store.Schedule(Job.Scan).Success == success && store.JobHistory(Job.Scan).Count == 0,
+            "日志清理破坏调度状态");
+        var gate = new ResourceManager(Path.GetFullPath("数量触发调度库"));
+        var policy = JobPlan.Default(Job.Uncheck) with { Threshold = 2, Enabled = false };
+        gate.Store.Configure(policy);
+        void AddBatch(string folder)
+        {
+            var import = gate.ImportBatchAsync(new([file], Path.GetFullPath("调度项目"), folder, false,
+                new BrowserPreferences()), _ => throw new Exception("意外冲突"), CancellationToken.None);
+            wait(import);
+            Check(import.Result.Items.Single().Result == "导入", "调度样本导入失败");
+        }
+        AddBatch("一");
+        AddBatch("二");
+        Check(gate.Store.JobHistory(Job.Uncheck).Count == 0 && gate.Store.ListImages().Count == 2,
+            "停用任务后仍按数量触发");
+        gate.Store.Configure(policy with { Enabled = true });
+        AddBatch("三");
+        Check(gate.Store.JobHistory(Job.Uncheck).Single().Contains("数量") &&
+            gate.Store.ListImages().All(i => i.RelativePath.Contains("按日-")), "阈值未统一调度");
+        var duplicate = gate.RunJobAsync(Job.Scan);
+        wait(duplicate);
+        var batch = duplicate.Result.Batch!;
+        string hash = batch.Items.First().Hash;
+        gate.Store.DecideGroups(batch.Id, [hash], "已忽略");
+        var retention = JobPlan.Default(Job.Ignored) with { Enabled = false, Retention = 1 };
+        gate.Store.Configure(retention);
+        Check(gate.Store.IgnoredEntries(DateTime.UtcNow.AddDays(2)).Count == 1, "停用后仍在访问时自动清理");
+        gate.Store.Configure(retention with { Enabled = true });
+        Check(gate.Store.IgnoredEntries(DateTime.UtcNow.AddDays(2)).Count == 0, "忽略期限未同步到访问时清理");
+        gate.Store.DecideGroups(batch.Id, [hash], "已处理");
+        Check(gate.Store.Clean(JobPlan.Default(Job.Decisions), DateTime.Now.AddDays(100), default) == 1 &&
+            gate.Store.Decisions(batch.Id)[hash] == "已处理", "精简后已处理组重新变为待处理");
+        Console.WriteLine("PASS  阈值启停、统一执行历史、忽略期限同步与已处理状态保留");
+        manager.StopMaintenance();
+        var stopped = manager.RunJobAsync(Job.Scan);
+        wait(stopped);
+        Check(stopped.Result.State == "已取消", "退出后仍接收任务");
+        Console.WriteLine("PASS  任务日志与调度状态隔离、历史清理保留待处理引用、退出停止接收");
+    }
+
+    private static void CheckUncheck(string source, Action<Task> wait)
+    {
+        var origin = new DateTime(2024, 12, 30, 12, 0, 0);
+        string Group(DateTime now) => ResourceStore.Bucket(origin, now, false);
+        Check(Group(origin.AddDays(1).AddTicks(-1)) == "" && Group(origin.AddDays(1)) == "按日-2024-12-30" &&
+            Group(origin.AddDays(7)) == "按周-2025-W01" && Group(origin.AddDays(30)) == "按月-2024-12" &&
+            Group(origin.AddYears(1)) == "按年-2024", "时间边界或 ISO 跨年周错误");
+        var manager = new ResourceManager(Path.GetFullPath("批次整理库"));
+        var store = manager.Store;
+        var input = Directory.CreateDirectory("待整理/场景").FullName;
+        File.Copy(source, Path.Combine(input, "远山.png"));
+        string project = Path.GetFullPath("批次整理项目");
+        ImportBatch Import(string folder, string? destination = null)
+        {
+            var task = manager.ImportBatchAsync(new([input], project, folder, false, new BrowserPreferences(), destination),
+                _ => throw new Exception("意外冲突"), CancellationToken.None);
+            wait(task);
+            Check(task.Result.Items.Single().Result == "导入", "整理样本未入库");
+            return task.Result;
+        }
+        var a = Import("第一章");
+        var b = Import("第二章");
+        var manual = Import("手动", "images/Uncheck/用户目录");
+        ImageResource Read(ImportBatch batch) => store.Find(Guid.Parse(batch.Items.Single().Resource))!;
+        string custom = Read(manual).RelativePath;
+        var first = Read(a);
+        var second = Read(b);
+        store.Annotate(null, first, Annotation.Parse("场景", "全局备注"));
+        var entry = store.ListImages(project).Single(i => i.Id == first.Id);
+        store.Annotate(project, entry, Annotation.Parse("标签", "项目备注"));
+        string userFile = Path.Combine(manager.Root, Path.GetDirectoryName(first.RelativePath)!, "手动保留.txt");
+        File.WriteAllText(userFile, "不要移动");
+        var created = DateTime.ParseExact(b.Created, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        ResourceStore.OrganizeResult Run(DateTime now, string reason = "手动", int limit = 50) =>
+            store.Organize(now, reason, CancellationToken.None, limit);
+        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        db.Run("DROP TABLE UncheckItems");
+        db.Run("DROP TABLE UncheckFolders");
+        Check(Run(created).Pending == 2 && Run(created, "数量", 3).Moved == 0, "旧批次识别或用户目录隔离失败");
+        Check(Run(created, "数量", 2).Moved == 2 && Run(created).Moved == 0, "提前归并或重复执行错误");
+        Check(Read(a).RelativePath.Contains("按日-") && Read(a).RelativePath.Contains("场景") &&
+            Read(a).Caption != Read(b).Caption && store.ListImages(project).All(i => i.Caption == "远山.png") &&
+            File.Exists(userFile) && Read(manual).RelativePath == custom &&
+            store.Catalog(null).Get(first.Id, null).Note == "全局备注" &&
+            store.Catalog(project).Get(entry.Id, entry.Folder).Note == "项目备注" &&
+            store.ReadItems(a.Id).SequenceEqual(a.Items), "层级、引用、历史或同名隔离错误");
+        Console.WriteLine("PASS  Uncheck 时间边界、跨年周、历史兼容、提前整理、同名编号及引用隔离");
+        var week = created.AddDays(8);
+        string blocker = Path.Combine(manager.Root, "images", "Uncheck", ResourceStore.Bucket(created, week, false));
+        Directory.CreateDirectory(blocker);
+        Check(Run(week).Errors.Count == 2 && !Directory.EnumerateFileSystemEntries(blocker).Any(), "占用用户目录");
+        Directory.Delete(blocker, false);
+        string old = Read(a).RelativePath;
+        db.Run("CREATE TRIGGER StopOrganize BEFORE UPDATE ON UncheckItems WHEN OLD.Id='" + first.Id.ToString("N") +
+            "' BEGIN SELECT RAISE(ABORT,'模拟失败'); END");
+        var partial = Run(week);
+        Check(partial.Errors.Count == 1 && partial.Moved == 1 && Read(a).RelativePath == old &&
+            File.Exists(Path.Combine(manager.Root, old)), "单项整理失败影响其他资源或未回滚");
+        db.Run("DROP TRIGGER StopOrganize");
+        Check(Run(week, "每日").Moved == 1 && Run(week, "每日").Moved == 0, "每日补跑错误");
+        var archived = Read(b);
+        store.Transfer(null, null, Path.GetDirectoryName(archived.RelativePath)!.Replace('\\','/'), "images", archived, false);
+        var relocated = Read(b);
+        Check(db.Run("SELECT 1 FROM UncheckItems WHERE Id=?", second.Id.ToString("N")) == null,
+            "已手动归档的资源仍被托管");
+        Check(Run(created.AddDays(31)).Moved == 1 && Read(a).RelativePath.Contains("按月-") &&
+            Run(created.AddYears(1)).Moved == 1 && Read(a).RelativePath.Contains("按年-") && Read(b) == relocated &&
+            Read(manual).RelativePath == custom && File.Exists(userFile), "按原时间升级或归档隔离错误");
+        wait(new ResourceManager(manager.Root).Cache.GetAsync(first.Id, 128));
+        Check(store.BinItems(true).Count == 0, "整理遗留异常图片");
+        Console.WriteLine("PASS  Uncheck 非托管目录保护、事务失败回滚、归档退出、逐级整理与冷读");
+    }
+
+    private static void CheckRepair(string source, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("异常修复图库"));
+        var store = manager.Store;
+        ImageResource Add()
+        {
+            var task = manager.ImportAsync(source, true);
+            wait(task);
+            return task.Result;
+        }
+        var image = Add();
+        var copy = Add();
+        string path = Path.Combine(manager.Root, image.RelativePath);
+        string other = Path.Combine(manager.Root, copy.RelativePath);
+        string folder = Directory.CreateDirectory(Path.Combine(manager.Root, "images", "手动移动")).FullName;
+        string moved = Path.Combine(folder, Path.GetFileName(path));
+        string project = Path.GetFullPath("修复引用项目");
+        store.Link(project, image.Id, "人物", "保留别名");
+        File.Move(path, moved);
+        var target = store.BinItems(true).Single(i => i.Repair != null).Repair!;
+        Check(target.Sources.Count == 2 && target.Sources.Contains(moved) && target.Sources.Contains(other), "遗漏修复候选");
+        var dialog = new RepairWindow(manager, target) { Opacity = 0 };
+        Check(!dialog.Confirm.IsEnabled, "未选择候选就允许写入");
+        dialog.Sources.SelectedItem = moved;
+        var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+        timeout.Tick += (_, _) => dialog.Close();
+        dialog.Loaded += (_, _) => dialog.Confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        timeout.Start();
+        var success = dialog.ShowDialog();
+        timeout.Stop();
+        Check(success == true && !File.Exists(path) && File.Exists(moved) && store.BinItems(true).Count == 0 &&
+            store.ListImages(project).Single().Alias == "保留别名", "原图重连失败 · " + dialog.Status.Text);
+        wait(new ResourceManager(manager.Root).Cache.GetAsync(image.Id, 128));
+        try { store.Repair(target, source); throw new Exception("过期索引仍能写入"); }
+        catch (IOException) { }
+        Console.WriteLine("PASS  多来源匹配、确认窗口、原 ID 路径重连、过时索引保护与冷读");
+        File.WriteAllText(moved, "损坏图像");
+        target = store.BinItems(true).Single(i => i.Repair != null).Repair!;
+        File.WriteAllText(moved, "之后的修改");
+        try { store.Repair(target, other); throw new Exception("覆盖了复查前的修改"); }
+        catch (IOException) { Check(File.ReadAllText(moved) == "之后的修改", "外部修改丢失"); }
+        target = store.BinItems(true).Single(i => i.Repair != null).Repair!;
+        string wrong = Path.GetFullPath("另一张.png");
+        using (var output = File.Create(wrong))
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 1, 96, 96,
+                System.Windows.Media.PixelFormats.Bgr32, null, new byte[8], 8)));
+            encoder.Save(output);
+        }
+        try { store.Repair(target, wrong); throw new Exception("接受了错误图片"); }
+        catch (IOException) { Check(File.ReadAllText(moved) == "之后的修改", "错误来源触发写入"); }
+        wait(manager.RepairAsync(target, other));
+        string preserved = Directory.GetFiles(Path.Combine(manager.Root, "RepairBackups")).Single();
+        Check(File.ReadAllText(preserved) == "之后的修改" && File.ReadAllBytes(moved).SequenceEqual(File.ReadAllBytes(source)) &&
+            File.Exists(other) && store.BinItems(true).Count == 0, "修复前内容未保留或修复不完整");
+        Console.WriteLine("PASS  错误来源与目标变化拦截、异常原件留存和内容修复");
+        wait(manager.TrashAsync(store.PlanTrash([copy])));
+        var backup = store.BinItems().Single();
+        string backupFile = Path.Combine(manager.Root, "RecycleBin", backup.Leaf);
+        File.Move(backupFile, backupFile + ".tmp");
+        var bin = new RecycleWindow(manager) { Opacity = 0 };
+        bin.Show();
+        wait(bin.Pending);
+        bin.Audit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(bin.Pending);
+        bin.Entries.SelectedItem = bin.Entries.Items.Cast<ResourceStore.BinItem>().Single(i => i.Repair != null);
+        Check(bin.Fix.IsVisible && !bin.Swap.IsEnabled, "异常备份未提供修复入口");
+        target = ((ResourceStore.BinItem)bin.Entries.SelectedItem).Repair!;
+        bin.Close();
+        wait(manager.RepairAsync(target, source));
+        Check(store.IsDeleted(copy.Id) && File.Exists(backupFile) && File.Exists(backupFile + ".tmp"),
+            "修复备份意外恢复已删除图片或清理未知文件");
+        File.WriteAllText(backupFile, "损坏备份");
+        target = store.BinItems(true).Single(i => i.Repair != null).Repair!;
+        wait(manager.RepairAsync(target, moved));
+        wait(manager.RestoreAsync(store.BinItems().Single(), false));
+        Check(store.Find(copy.Id) != null && File.ReadAllBytes(other).SequenceEqual(File.ReadAllBytes(source)),
+            "修复后的备份无法恢复");
+        File.Move(other, Path.GetFullPath("移出图库.png"));
+        target = store.BinItems(true).Single(i => i.Repair != null).Repair!;
+        wait(manager.RepairAsync(target, source));
+        Check(File.ReadAllBytes(other).SequenceEqual(File.ReadAllBytes(source)) && File.Exists(source), "缺失原图未补回");
+        Console.WriteLine("PASS  回收站修复入口、缺失与异常备份、原图补回、修复后重连和未知文件保留");
+    }
+
+    private static void CheckTrash(string file, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("删除测试库"));
+        var store = manager.Store;
+        ImageResource Add()
+        {
+            var task = manager.ImportAsync(file, true);
+            wait(task);
+            return task.Result;
+        }
+        var original = Add();
+        var alias = Add();
+        var scan = manager.ScanAsync(null, "", CancellationToken.None);
+        wait(scan);
+        var batch = scan.Result.Id;
+        wait(manager.MergeAsync(batch, original.Checksum, store.MergeOptions(batch, original.Checksum), original.Id));
+        var second = Add();
+        var stale = store.PlanTrash([second, original]);
+        string project = Path.GetFullPath("原图引用项目");
+        store.Link(project, original.Id, "场景", "远山");
+        store.Annotate(project, original with { Folder = "场景" }, Annotation.Parse("风景", "保留备注"));
+        store.Annotate(null, original, Annotation.Parse("全局", "共享"));
+        var pic = new CanvasImage { ResourceId = alias.Id, Width = 160, Height = 120 };
+        string canvas = Path.GetFullPath("未打开的画布.ccanvas");
+        var cid = Guid.NewGuid();
+        CanvasFile.Write(canvas, [pic], [], 0, 0, 1, canvasId: cid);
+        store.Index(cid, canvas, [pic], false);
+        var bytes = File.ReadAllBytes(canvas);
+        try { store.Trash(stale); throw new Exception("未拦截过时的引用清单"); }
+        catch (IOException)
+        {
+            Check(store.ListImages().Count == 2 && File.Exists(Path.Combine(manager.Root, second.RelativePath)) &&
+                store.BinItems().Count == 1, "多选删除回滚失败");
+        }
+        var plans = store.PlanTrash([second, original]);
+        Check(plans[1].References.Length == 3 && plans[1].Detail.Contains("远山") &&
+            plans[1].Detail.Contains(canvas) && plans[1].Detail.Contains(alias.Id.ToString("N")), "已知引用缺失");
+        var confirm = new TrashWindow(plans) { Opacity = 0 };
+        confirm.Show();
+        Check(confirm.Items.Items.Count == 2, "确认窗口缺少原图");
+        confirm.Close();
+        Check(store.Find(original.Id) == original, "关闭确认窗口误删资源");
+        wait(manager.Cache.GetAsync(alias.Id, 128));
+        wait(manager.TrashAsync(plans));
+        Check(store.IsDeleted(alias.Id) && store.ListImages().Count == 0 && store.ListImages(project).Count == 0 &&
+            store.Find(original.Id) == null, "删除后仍显示原图");
+        string occupied = Path.Combine(manager.Root, original.RelativePath);
+        File.Copy(file, occupied);
+        try { wait(manager.Cache.GetAsync(alias.Id, 128)); throw new Exception("旧 ID 仍能访问已删除图片"); }
+        catch (FileNotFoundException) { }
+        try { wait(manager.Cache.GetAsync(original.Id, 128)); throw new Exception("错误重建了删除的原图索引"); }
+        catch (FileNotFoundException) { }
+        var cold = new ResourceManager(manager.Root);
+        var bin = new RecycleWindow(cold) { Opacity = 0 };
+        bin.Show();
+        wait(bin.Pending);
+        bin.Entries.SelectedItem = bin.Entries.Items.Cast<ResourceStore.BinItem>().Single(i => i.Original!.Id == original.Id);
+        Check(!bin.Copy.IsEnabled && bin.Swap.IsEnabled, "已删除原图错误地允许按副本恢复");
+        bin.Swap.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(bin.Pending);
+        bin.Close();
+        var linked = store.ListImages(project).Single();
+        Check(linked.Id == original.Id && linked.Alias == "远山" && linked.RelativePath != original.RelativePath &&
+            File.Exists(occupied) && store.Find(alias.Id)!.Id == original.Id &&
+            store.Catalog(project).Get(original.Id, "场景").Note == "保留备注" &&
+            store.Catalog(null).Get(original.Id, null).Note == "共享" && File.ReadAllBytes(canvas).SequenceEqual(bytes),
+            "恢复后路径、别名、属性或旧画布异常");
+        wait(cold.Cache.GetAsync(alias.Id, 128));
+        var other = store.BinItems().Single(i => i.Deleted);
+        wait(cold.RestoreAsync(other, false));
+        Check(store.ListImages().Select(i => i.Caption).Distinct().Count() == 2 &&
+            store.Find(second.Id)!.RelativePath == second.RelativePath, "原路径或显示名称冲突处理失败");
+        Console.WriteLine("PASS  批量删除、过期引用拦截、回滚、旧 ID 隔离、重启恢复、项目属性与离线画布重连");
+    }
+
+    private static void CheckMerge(string source, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("合并图库"));
+        var store = manager.Store;
+        ImageResource Copy()
+        {
+            var task = manager.ImportAsync(source, true);
+            wait(task);
+            return task.Result;
+        }
+        ImportBatch Scan()
+        {
+            var task = manager.ScanAsync(null, "", CancellationToken.None);
+            wait(task);
+            return task.Result;
+        }
+        var a = Copy();
+        var b = Copy();
+        var c = Copy();
+        string hash = a.Checksum, project = Path.GetFullPath("合并测试项目");
+        var pic = new CanvasImage { ResourceId = b.Id, Width = 160, Height = 120 };
+        string path = Path.GetFullPath("离线合并.ccanvas");
+        CanvasFile.Write(path, [pic], [], 0, 0, 1, canvasId: Guid.NewGuid());
+        var before = File.ReadAllBytes(path);
+        store.Link(project, b.Id, "人物", "副本别名");
+        store.Annotate(project, b with { Folder = "人物" }, Annotation.Parse("人物", "项目说明"));
+        store.Link(project, a.Id, "人物");
+        string batch = Scan().Id;
+        void Reject()
+        {
+            try { store.Merge(batch, hash, store.MergeOptions(batch, hash), a.Id); throw new Exception("合并应失败"); }
+            catch (IOException) { Check(store.ListImages().Count == 3 && store.ListImages().All(i =>
+                File.Exists(Path.Combine(manager.Root, i.RelativePath))), "合并回滚失败"); }
+        }
+        Reject();
+        store.Unlink(project, a.Id, "人物");
+        store.Annotate(null, c, Annotation.Parse("测试", ""));
+        Reject();
+        store.Annotate(null, c, Annotation.Empty);
+        var options = store.MergeOptions(batch, hash);
+
+        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        db.Run("CREATE TRIGGER FailMerge BEFORE INSERT ON DuplicateDecisions BEGIN SELECT RAISE(ABORT,'模拟合并失败'); END");
+        Reject();
+        db.Run("DROP TRIGGER FailMerge");
+        var window = new MergeWindow(manager, batch, hash, options) { Opacity = 0 };
+        Check(!window.Confirm.IsEnabled, "未选择保留项就允许合并");
+        window.Choices.SelectedItem = options.Single(o => o.Image.Id == a.Id);
+        Check(window.Confirm.IsEnabled, "无法指定保留项");
+        var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+        timeout.Tick += (_, _) => window.Close();
+        window.Loaded += (_, _) => window.Confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        timeout.Start();
+        bool? merged = window.ShowDialog();
+        timeout.Stop();
+        Check(merged == true, "确认合并失败：" + window.Status.Text);
+        var linked = store.ListImages(project).Single();
+        Check(linked.Id == a.Id && linked.Alias == "副本别名" && store.Catalog(project).Get(a.Id, "人物").Note == "项目说明" &&
+            store.ListImages().Single().Id == a.Id && store.Find(b.Id)!.Id == a.Id &&
+            Directory.GetFiles(Path.Combine(manager.Root, "RecycleBin")).Length == 2, "迁移引用或归档失败");
+        var next = Copy();
+        batch = Scan().Id;
+        wait(manager.MergeAsync(batch, hash, store.MergeOptions(batch, hash), next.Id));
+        var cold = new ResourceManager(manager.Root);
+        var offline = (CanvasImage)CanvasFile.Read(path).Elements.Single();
+        var thumbnail = cold.Cache.GetAsync(offline.ResourceId, 128);
+        wait(thumbnail);
+        cold.Store.Index(Guid.NewGuid(), path, [offline], true);
+        Check(offline.ResourceId == b.Id && cold.Store.Find(b.Id)!.Id == next.Id &&
+            db.Run("SELECT ResourceId FROM Refs") == next.Id.ToString("N") && File.ReadAllBytes(path).SequenceEqual(before),
+            "离线画布旧 ID 转发或重建索引失败");
+        string replace = Path.Combine(Directory.CreateDirectory("替换合并图片").FullName, next.Name);
+        using (var output = File.Create(replace))
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3, 1, 96, 96,
+                System.Windows.Media.PixelFormats.Bgr32, null, new byte[12], 12)));
+            encoder.Save(output);
+        }
+        var change = cold.ImportBatchAsync(new([replace], null, "images", false, new BrowserPreferences()),
+            _ => new(ImportChoice.Replace), CancellationToken.None);
+        wait(change);
+        var refreshed = cold.Cache.GetAsync(b.Id, 128);
+        wait(refreshed);
+        Check(change.Result.Items.Single().Result == "替换" && refreshed.Result.PixelWidth == 3, "旧 ID 缓存未刷新");
+        Console.WriteLine("PASS  保留项替换后转发 ID 缓存刷新");
+        CheckRecycle(cold, b.Id, next, thumbnail.Result.PixelWidth, wait);
+        Console.WriteLine("PASS  合并选择、项目冲突、属性保护、故障回滚、连续转发与离线画布冷读");
+    }
+
+    private static void CheckRecycle(ResourceManager manager, Guid forwarded, ImageResource next, int previewWidth, Action<Task> wait)
+    {
+        var store = manager.Store;
+        var previousVersion = store.BinItems().Single(i => i.Current != null);
+        var inUse = store.Find(next.Id)!;
+        wait(manager.TrashAsync(store.PlanTrash([inUse])));
+        var deletedGroup = store.BinItems().Where(i => i.Original?.Id == next.Id).ToList();
+        Check(deletedGroup.Count == 2 && deletedGroup.Single(i => i.ArchivedVersion).Leaf == previousVersion.Leaf,
+            "旧版误标成已删除原图");
+        try { store.Restore(previousVersion, false); throw new Exception("过时的旧版覆盖了删除记录"); }
+        catch (IOException) { }
+        wait(manager.RestoreAsync(deletedGroup.Single(i => i.Deleted), false));
+        Check(store.Find(forwarded) == inUse, "恢复没有连接到删除前的实际版本");
+        Console.WriteLine("PASS  同 ID 多版本区分、过时恢复拒绝和原图重连");
+        var entries = store.BinItems(true);
+        Check(entries.Count == 4 && entries.All(e => e.Problem == ""), "回收站初次核验失败");
+        var version = entries.Single(e => e.Current != null);
+        string backup = Path.Combine(manager.Root, "RecycleBin", version.Leaf);
+        string live = Path.Combine(manager.Root, version.Current!.RelativePath);
+        byte[] oldBytes = File.ReadAllBytes(backup), currentBytes = File.ReadAllBytes(live);
+        void Reject()
+        {
+            try { store.Restore(version, false); throw new Exception("应拒绝无效恢复"); }
+            catch (Exception ex) when (ex is IOException or NotSupportedException)
+            {
+                Check(File.ReadAllBytes(live).SequenceEqual(currentBytes) && File.Exists(backup) &&
+                    store.Find(next.Id) == version.Current, "恢复失败后损坏原图");
+            }
+        }
+        File.WriteAllBytes(backup, currentBytes);
+        Check(store.BinItems(true).Count(e => e.Problem != "") == 1, "备份内容变更未识别");
+        Reject();
+        File.WriteAllBytes(backup, oldBytes);
+        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        db.Run("CREATE TRIGGER FailRestore BEFORE DELETE ON OldImages BEGIN SELECT RAISE(ABORT,'模拟失败'); END");
+        Reject();
+        db.Run("DROP TRIGGER FailRestore");
+        Check(store.BinItems(true).All(e => e.Problem == "") && File.ReadAllBytes(backup).SequenceEqual(oldBytes),
+            "恢复失败后未还原备份");
+        string occupied = Path.Combine(manager.Root, next.RelativePath);
+        File.WriteAllText(occupied, "不可覆盖");
+        var restore = manager.RestoreAsync(version, false);
+        wait(restore);
+        var read = manager.Cache.GetAsync(forwarded, 128);
+        wait(read);
+        Check(restore.Result.Id == next.Id && restore.Result.Width == next.Width &&
+            File.ReadAllBytes(Path.Combine(manager.Root, restore.Result.RelativePath)).SequenceEqual(oldBytes), "旧版字节或 ID 不一致");
+        Check(read.Result.PixelWidth == previewWidth, "转发 ID 的缩略图未刷新");
+        Check(File.ReadAllText(occupied) == "不可覆盖", "占用文件被覆盖");
+        Check(store.BinItems().Single(i => i.Current != null).Original!.Width == 3, "现版未归档");
+        try { store.Restore(version, true); throw new Exception("旧快照重复恢复"); } catch (IOException) { }
+        Console.WriteLine("PASS  版本恢复、现版留存、路径冲突、旧记录拒绝、损坏保护与移动后回滚");
+        var window = new RecycleWindow(manager) { Opacity = 0 };
+        window.Show();
+        wait(window.Pending);
+        window.Entries.SelectedItem = window.Entries.Items.Cast<ResourceStore.BinItem>()
+            .Single(e => e.Original!.Id == forwarded);
+        Check(window.Copy.IsEnabled && !window.Swap.IsEnabled, "合并副本允许覆盖保留项");
+        window.Copy.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(window.Pending);
+        Check(window.Entries.Items.Count == 3 && store.Find(forwarded)!.Id == next.Id &&
+            store.ListImages().Select(i => i.Caption).Distinct().Count() == 2, "恢复副本影响了转发或重名");
+        string orphan = Path.Combine(manager.Root, "RecycleBin", "未登记.png");
+        File.WriteAllBytes(orphan, oldBytes);
+        string missing = Path.Combine(manager.Root, "RecycleBin", store.BinItems().First().Leaf);
+        File.Move(missing, missing + ".tmp");
+        window.Audit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(window.Pending);
+        Check(window.Entries.Items.Cast<ResourceStore.BinItem>().Count(i => i.Problem != "") == 4 &&
+            File.Exists(orphan) && File.Exists(occupied), "孤立文件或缺失备份核对错误");
+        window.Close();
+        Console.WriteLine("PASS  回收站窗口、合并副本独立恢复、重名编号及中断后异常检查");
+    }
+
     private static void CheckImports(string source, Action<Task> wait)
     {
         var manager = new ResourceManager(Path.GetFullPath("批次图库"));
@@ -101,7 +753,63 @@ internal static class ResourceChecks
         history.Batches.SelectedIndex = 0;
         wait(history.Pending);
         Check(history.Results.Items.Count == 3, "历史快速切换发生串页");
+        history.Results.SelectedIndex = 1;
+        history.IgnoreGroups.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(history.Pending);
         history.Close();
+        string batchId = scan.Result.Id, hash = scan.Result.Items[0].Hash;
+        Check(new ResourceStore(manager.Root).Decisions(batchId)[hash] == "已忽略", "忽略状态未保存");
+        List<ImportItem> Rescan()
+        {
+            var task = manager.ScanAsync(null, "images/平铺", CancellationToken.None);
+            wait(task);
+            return task.Result.Items;
+        }
+        Check(Rescan().All(i => i.Match == ""), "重新报告已忽略关系");
+        string third = Path.Combine(folder, "第三张.png");
+        File.Copy(source, third);
+        string thirdId = Import(new([third], null, "images/平铺", true, prefs)).Items.Single().Resource;
+        var trio = Rescan();
+        Check(trio.Count == 3 && trio.All(i => i.Resource == thirdId ? i.Match != "" : i.Match == thirdId), "新增图片误报旧关系");
+        store.DecideGroups(batchId, [hash], "待处理");
+        Check(store.IgnoredGroups().Count == 0 && store.ReadItems(batchId).SequenceEqual(scan.Result.Items), "恢复破坏原始历史");
+        store.DecideGroups(batchId, [hash], "已处理");
+        Check(store.Decisions(batchId)[hash] == "已处理" && Rescan().All(i => i.Match != ""), "保留全部不应压制后续扫描");
+        var all = manager.ScanAsync(null, "", CancellationToken.None);
+        wait(all);
+        string otherHash = store.Find(old.Id)!.Checksum;
+        string original = Path.Combine(manager.Root, scan.Result.Items[0].Source);
+        byte[] bytes = File.ReadAllBytes(original);
+        File.WriteAllText(original, "changed");
+        try { store.DecideGroups(all.Result.Id, [otherHash, hash], "已忽略"); throw new Exception("未拒绝变更文件"); }
+        catch (IOException) { Check(store.Decisions(all.Result.Id).Count == 0, "多组更新未回滚"); }
+        finally { File.WriteAllBytes(original, bytes); }
+        store.DecideGroups(all.Result.Id, [otherHash, hash], "已忽略");
+        Check(store.Decisions(all.Result.Id).Count == 2, "多组处理未保存");
+        var snapshot = store.IgnoredEntries();
+        Check(snapshot.Count == 2 && snapshot[0].Start >= snapshot[1].Start, "忽略记录顺序错误");
+        store.DecideGroups(all.Result.Id, [snapshot[1].Hash], "已处理");
+        try { store.RestoreIgnored(snapshot); throw new Exception("旧列表覆盖了新状态"); }
+        catch (IOException) { Check(store.IgnoredEntries().Count == 1, "旧列表恢复未回滚"); }
+        store.DecideGroups(batchId, [hash], "已忽略");
+        var ignored = new ImportHistoryWindow(store) { Opacity = 0 };
+        ignored.Show();
+        wait(ignored.Pending);
+        Check(ignored.Results.Items.Count == 2 && store.IgnoredEntries()[0].Batch == batchId, "跨批次忽略列表错误");
+        ignored.Results.SelectAll();
+        ignored.RestoreSelection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        wait(ignored.Pending);
+        Check(ignored.Results.Items.Count == 0 && store.IgnoredGroups().Count == 0, "跨批次恢复失败");
+        ignored.Close();
+        store.DecideGroups(batchId, [hash], "已忽略");
+        var expiry = store.IgnoredEntries().Single().Start.AddDays(180);
+        int count = store.History().Count;
+        Check(store.IgnoredEntries(expiry.AddTicks(-1)).Count == 1 && store.IgnoredEntries(expiry).Count == 0 &&
+            store.Decisions(all.Result.Id)[snapshot[1].Hash] == "已处理" && store.History().Count == count &&
+            store.ReadItems(batchId).SequenceEqual(scan.Result.Items), "到期清理边界错误或影响历史");
+        Check(Rescan().All(i => i.Match != ""), "过期后未重新发现");
+        Console.WriteLine("PASS  跨批次忽略列表、过期视图保护、多选恢复、180 天边界与历史隔离");
+        Console.WriteLine("PASS  整组忽略、重新扫描、新成员、恢复、保留全部与外部变更保护");
         using (var legacy = new Sqlite(Path.Combine(manager.Root, "resources.db")))
         {
             legacy.Run("DELETE FROM ImportSummaries WHERE Batch=?", scan.Result.Id);
@@ -293,12 +1001,32 @@ internal static class ResourceChecks
             Directory.GetFiles(Path.GetDirectoryName(stored)!).Length == 1, "原图丢失或重复入库");
         CheckLibraries(file, asset, wait);
         CheckImports(file, wait);
+        CheckMerge(file, wait);
+        CheckTrash(file, wait);
+        CheckRepair(file, wait);
+        CheckUncheck(file, wait);
+        CheckJobs(file, wait);
+        CheckNotices(window, file, wait);
+        CheckExpiry(file, wait);
         var another = asset with { Alias = "下一张" };
         var previewWindow = new ImagePreviewWindow([asset, another], asset) { Opacity = 0 };
         previewWindow.Show();
         wait(previewWindow.ShowImageAsync(1));
         Check(previewWindow.Picture.Source != null && previewWindow.Title.Contains("下一张") &&
             previewWindow.Previous.IsEnabled && !previewWindow.Next.IsEnabled && window.IsEnabled, "预览切换错误");
+        var activeView = new ImageElementView(new CanvasImage { ResourceId = asset.Id, Width = 128, Height = 128 });
+        var imageHost = new Window { Content = new System.Windows.Controls.Grid { Children = { activeView } }, Opacity = 0 };
+        imageHost.Show();
+        wait(activeView.ShowAsync(1));
+        Check(activeView.Displayed != null, "删除前画布未显示图片");
+        wait(manager.TrashAsync(manager.Store.PlanTrash([asset])));
+        for (int i = 0; i < 100 && (activeView.Displayed != null || previewWindow.Picture.Source != null); i++) wait(Task.Delay(10));
+        Check(activeView.Displayed == null && previewWindow.Picture.Source == null, "移入回收站后仍显示过时缓存");
+        wait(manager.RestoreAsync(manager.Store.BinItems().Single(i => i.Deleted), false));
+        for (int i = 0; i < 100 && (activeView.Displayed == null || previewWindow.Picture.Source == null); i++) wait(Task.Delay(10));
+        Check(activeView.Displayed != null && previewWindow.Picture.Source != null, "恢复后未自动刷新画布和预览");
+        imageHost.Close();
+        Console.WriteLine("PASS  已打开画布和预览窗口删除后清空、恢复后自动刷新");
         previewWindow.Close();
         Console.WriteLine("PASS  独立图片预览、相邻切换与边界");
         var isolated = new MainWindowViewModel();

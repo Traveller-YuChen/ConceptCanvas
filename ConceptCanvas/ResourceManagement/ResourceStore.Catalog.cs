@@ -93,7 +93,7 @@ internal sealed partial class ResourceStore
         using var db = Open();
         db.Run("BEGIN IMMEDIATE");
         EnsureCatalog(db);
-        db.Run("INSERT OR REPLACE INTO RecentImages VALUES(?)", resource.ToString("N"));
+        db.Run("INSERT OR REPLACE INTO RecentImages VALUES(?)", ResolveId(db, resource.ToString("N")));
         db.Run("DELETE FROM RecentImages WHERE rowid NOT IN (SELECT rowid FROM RecentImages ORDER BY rowid DESC LIMIT 24)");
         db.Run("COMMIT");
     }

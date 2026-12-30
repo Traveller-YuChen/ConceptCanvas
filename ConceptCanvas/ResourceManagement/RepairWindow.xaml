@@ -1,0 +1,28 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.RepairWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="修复图片文件"
+ Width="770" Height="505" MinWidth="490" MinHeight="390" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <DockPanel Margin="20">
+        <TextBlock x:Name="Heading" DockPanel.Dock="Top" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Target" DockPanel.Dock="Top" Margin="0,8" TextWrapping="Wrap"/>
+        <TextBlock x:Name="Impact" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <TextBlock DockPanel.Dock="Top" Text="选择来源文件" FontWeight="SemiBold" Margin="0,0,0,5"/>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock x:Name="Status" Margin="0,10" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TabHighlight}"/>
+            <WrapPanel HorizontalAlignment="Right">
+                <Button Content="从磁盘选择…" Click="Browse" Style="{StaticResource PanelAction}"/>
+                <Button IsCancel="True" Content="取消" Style="{StaticResource PanelAction}"/>
+                <Button x:Name="Confirm" Content="确认修复" IsEnabled="False" Click="Apply" Style="{StaticResource PrimaryAction}"/>
+            </WrapPanel>
+        </StackPanel>
+        <ListBox x:Name="Sources" SelectionChanged="Choose" ItemContainerStyle="{StaticResource PanelChoice}"
+                 Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="6,8" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

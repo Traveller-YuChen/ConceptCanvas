@@ -36,7 +36,7 @@ internal static class LibraryRoot
             RejectLink(Path.Combine(root, name));
     }
 
-    private static void RejectLink(string path)
+    internal static void RejectLink(string path)
     {
         try
         {
@@ -70,6 +70,17 @@ internal static class LibraryRoot
             path = Path.Combine(path, part);
             RejectLink(path);
         }
+        return path;
+    }
+
+    internal static string BackupFile(string root, string leaf)
+    {
+        Check(root);
+        ValidateName(leaf);
+        if (!ResourceManager.Supports(leaf) || !Guid.TryParseExact(Path.GetFileNameWithoutExtension(leaf), "N", out _))
+            throw new IOException("回收站文件名无效。");
+        string path = Path.Combine(root, "RecycleBin", leaf);
+        RejectLink(path);
         return path;
     }
 

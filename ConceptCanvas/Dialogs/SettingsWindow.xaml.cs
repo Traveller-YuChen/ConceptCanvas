@@ -26,6 +26,9 @@ namespace ConceptCanvas.Dialogs
             Loaded += (_, _) => WorkspaceOptions.DataContext = Owner;
         }
 
+        private void OpenMaintenance(object sender, RoutedEventArgs e) =>
+            new MaintenanceWindow(ResourceManager.Shared) { Owner = this }.ShowDialog();
+
         private void SaveImportSettings(object sender, RoutedEventArgs e)
         {
             try

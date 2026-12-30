@@ -4,12 +4,27 @@
  Width="860" Height="560" MinWidth="520" MinHeight="320" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
  Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
     <DockPanel Margin="18">
-        <TextBlock DockPanel.Dock="Top" Text="导入批次" FontSize="16" FontWeight="SemiBold"/>
+        <TextBlock DockPanel.Dock="Top" x:Name="Heading" Text="导入批次" FontSize="16" FontWeight="SemiBold"/>
         <ComboBox Style="{StaticResource PanelCombo}" DockPanel.Dock="Top" x:Name="Batches" SelectionChanged="Refresh" MinHeight="32" Margin="0,10"/>
         <TextBlock DockPanel.Dock="Top" x:Name="Destination" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <CheckBox Style="{StaticResource PanelCheck}" DockPanel.Dock="Top" x:Name="FailedOnly" Visibility="Collapsed"
+                  Click="FilterFailures" Content="只看失败项" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,0,0,8"/>
         <CheckBox Style="{StaticResource PanelCheck}" DockPanel.Dock="Top" x:Name="Duplicates" Click="Refresh" Content="只看内容重复项，按校验值分组"
                   Margin="0,0,0,10" Foreground="{DynamicResource Brush.TextPrimary}"/>
-        <ListBox ItemContainerStyle="{StaticResource PanelChoice}" x:Name="Results" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
+        <WrapPanel DockPanel.Dock="Top" x:Name="IgnoredActions" Margin="0,0,0,8" Visibility="Collapsed">
+            <Button Content="刷新" Click="RefreshIgnored" Style="{StaticResource PanelAction}"/>
+            <Button Content="全选" Click="SelectBatch" Style="{StaticResource PanelAction}"/>
+            <Button Content="查看来源批次" Click="ShowSource" Style="{StaticResource PanelAction}"/>
+            <Button x:Name="RestoreSelection" Content="恢复所选组" Click="Restore" Style="{StaticResource PanelAction}"/>
+        </WrapPanel>
+        <WrapPanel DockPanel.Dock="Top" x:Name="Actions" Margin="0,0,0,8" Visibility="Collapsed">
+            <Button Content="全选本批" Click="SelectBatch" Style="{StaticResource PanelAction}"/>
+            <Button x:Name="MergeGroup" Content="选择保留项…" Click="ChooseKeeper" Style="{StaticResource PanelAction}"/>
+            <Button Content="保留全部" Tag="已处理" Click="Decide" Style="{StaticResource PanelAction}" ToolTip="仅标记所选组已处理，保留所有文件"/>
+            <Button x:Name="IgnoreGroups" Content="忽略所选组" Tag="已忽略" Click="Decide" Style="{StaticResource PanelAction}" ToolTip="手动扫描跳过这些资源之间未变化的重复关系"/>
+            <Button Content="恢复待处理" Tag="待处理" Click="Decide" Style="{StaticResource PanelAction}"/>
+        </WrapPanel>
+        <ListBox SelectionMode="Extended" ItemContainerStyle="{StaticResource PanelChoice}" x:Name="Results" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.TextPrimary}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
             <ListBox.Template>
                 <ControlTemplate TargetType="ListBox">

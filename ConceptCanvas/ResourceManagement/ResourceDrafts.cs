@@ -16,6 +16,8 @@ internal sealed class ResourceDrafts
         return Pending.GetValueOrDefault(key, _original);
     }
 
+    internal static bool HasPending(Guid id) => Pending.Keys.Any(key => key.Id == id);
+
     internal bool Has(Key key) => Pending.ContainsKey(key);
 
     internal void Edit(Key key, string tags, string note)

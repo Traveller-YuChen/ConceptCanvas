@@ -106,13 +106,33 @@ internal sealed partial class ResourceStore(string root)
         new(Guid.Parse(col(0)), col(1), Path.GetExtension(col(2)), int.Parse(col(3)), int.Parse(col(4)),
             col(2), col(5));
 
+    // Redirect rows retain an old ID. Path stores the current target ID, always one hop.
+    private static string ResolveId(Sqlite db, string id) =>
+        db.Run("SELECT Path FROM Resources WHERE Id=? AND Kind='Redirect'", id) ?? id;
+
+    internal Guid[] RedirectsTo(Guid id)
+    {
+        using var db = Open();
+        List<Guid> ids = [];
+        db.Query("SELECT Id FROM Resources WHERE Kind='Redirect' AND Path=?", c => ids.Add(Guid.Parse(c(0))), id.ToString("N"));
+        return ids.ToArray();
+    }
+
     internal ImageResource? Find(Guid id) => Lookup("r.Id", id.ToString("N"));
+    internal bool IsDeleted(Guid id)
+    {
+        if (!File.Exists(_path)) return false;
+        using var db = Open();
+        return db.Run("SELECT 1 FROM Resources WHERE Id=? AND Kind='Deleted'", ResolveId(db, id.ToString("N"))) != null;
+    }
+
     internal ImageResource? ByContent(string hash, string? directory = null) => Lookup("r.Checksum", hash, directory);
 
     private ImageResource? Lookup(string field, string key, string? directory = null)
     {
         if (!File.Exists(_path)) return null;
         using var db = Open();
+        if (field == "r.Id") key = ResolveId(db, key);
         ImageResource? result = null;
         db.Query($"""
             SELECT r.Id, r.Checksum, r.Path, i.PixelWidth, i.PixelHeight, r.Name
@@ -131,6 +151,8 @@ internal sealed partial class ResourceStore(string root)
         using var db = Open();
         db.Run("BEGIN IMMEDIATE");
         string id = image.Id.ToString("N");
+        if (db.Run("SELECT 1 FROM Resources WHERE Id=? AND Kind!='Image'", id) != null)
+            throw new IOException("原 ID 已转发或移入回收站，请刷新。");
         string? existing = db.Run("SELECT Checksum FROM Resources WHERE Id=?", id);
         if (existing != null && existing != image.Checksum) throw new IOException("资源标识冲突。");
         db.Run("INSERT OR IGNORE INTO Resources VALUES(?,'Image',?,?,?)", id, image.RelativePath, image.Checksum, image.Name);
@@ -157,7 +179,7 @@ internal sealed partial class ResourceStore(string root)
         else
             db.Run("DELETE FROM Canvases WHERE Id=?", id);
         foreach (var image in images)
-            db.Run("INSERT INTO Refs VALUES(?,'Image',?,?)", id, image.Id.ToString("N"), image.ResourceId.ToString("N"));
+            db.Run("INSERT INTO Refs VALUES(?,'Image',?,?)", id, image.Id.ToString("N"), ResolveId(db, image.ResourceId.ToString("N")));
         db.Run("COMMIT");
         return canvasId;
     }

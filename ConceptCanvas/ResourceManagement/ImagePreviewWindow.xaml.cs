@@ -28,13 +28,13 @@ public partial class ImagePreviewWindow : Window
             try { return ResourceManager.Shared.Store.Find(id); }
             catch (System.IO.IOException) { return null; }
         });
-        if (replacement == null) return;
+
         await Dispatcher.InvokeAsync(async () =>
         {
             if (!IsLoaded) return;
             for (int i = 0; i < _images.Length; i++)
-                if (_images[i].Id == id)
-                    _images[i] = replacement with { Alias = _images[i].Alias, Folder = _images[i].Folder };
+                if (replacement != null && _images[i].Id == id)
+                    _images[i] = replacement with { Id = id, Alias = _images[i].Alias, Folder = _images[i].Folder };
             if (_images[_index].Id == id) await ShowImageAsync(_index);
         });
     }

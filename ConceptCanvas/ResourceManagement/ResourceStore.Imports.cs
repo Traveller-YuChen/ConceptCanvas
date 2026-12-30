@@ -65,6 +65,11 @@ internal sealed partial class ResourceStore
     internal List<ImportItem> ReadItems(string batch)
     {
         using var db = Open();
+        return ReadItems(db, batch);
+    }
+
+    private static List<ImportItem> ReadItems(Sqlite db, string batch)
+    {
         List<ImportItem> items = [];
         db.Query("SELECT Data FROM ImportItems WHERE Batch=? ORDER BY Position",
             c => items.Add(JsonSerializer.Deserialize<ImportItem>(c(0))!), batch);
@@ -72,7 +77,7 @@ internal sealed partial class ResourceStore
     }
 
     internal void CommitImport(ImportBatch batch, int index, Stream input, ImageResource image, bool reuse,
-        ImageResource? conflict, string? project, string folder, string alias)
+        ImageResource? conflict, string? project, string folder, string alias, bool automaticStorage)
     {
         using var db = Open();
         db.Run("BEGIN IMMEDIATE");
@@ -125,6 +130,11 @@ internal sealed partial class ResourceStore
                         id, alias, pid, folder, previous);
                 }
                 else db.Run("INSERT INTO ProjectImages VALUES(?,?,?,?)", pid, id, folder, alias);
+            }
+            if (automaticStorage && !reuse)
+            {
+                EnsureUncheck(db);
+                TrackUncheck(db, id, batch.Id, batch.Created, image.RelativePath);
             }
             Log(db, batch, index);
             db.Run("COMMIT");

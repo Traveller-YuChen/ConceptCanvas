@@ -71,9 +71,9 @@ internal sealed partial class ResourceManager
         lock (_importGate)
         {
             var now = DateTime.Now;
-            var batch = new ImportBatch(Guid.NewGuid().ToString("N"), now.ToString("yyyy-MM-dd HH:mm:ss"),
+            var batch = new ImportBatch(Guid.NewGuid().ToString("N"), now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
                 (plan.Project ?? Root) + " / " + plan.Folder);
-            var staging = plan.Storage ?? $"images/Uncheck/{now:yyyyMMdd-HHmmss}-{batch.Id[..10]}";
+            var staging = plan.Storage ?? FormattableString.Invariant($"images/Uncheck/{now:yyyyMMdd-HHmmss}-{batch.Id[..10]}");
             batch.Items.AddRange(Expand(plan, token));
             Store.BeginImport(batch);
             var decisions = new Dictionary<string, Decision>();
@@ -105,6 +105,9 @@ internal sealed partial class ResourceManager
             }
             batch.State = cancelled || token.IsCancellationRequested ? "已取消" : "完成";
             Store.SaveImport(batch, -1);
+            Store.NotifyImport(batch);
+            if (changed && plan.Project != null && plan.Storage == null && !cancelled)
+                TryOrganize(token);
             if (changed) ImagesChanged?.Invoke();
             return batch;
         }
@@ -257,11 +260,14 @@ internal sealed partial class ResourceManager
             Resource = image.Id.ToString("N"), Match = match?.Id.ToString("N") ?? "", MatchPath = match?.RelativePath ?? ""
         };
         Store.CommitImport(batch, index, input, image, reuse != null, replacing, plan.Project, folder,
-            image.Name == name ? "" : name);
+            image.Name == name ? "" : name, project && plan.Storage == null);
         if (replacing != null)
         {
             scope.Remove(replacing);
-            if (!project) { Cache.Invalidate(id); Replaced?.Invoke(id); }
+            if (!project)
+            {
+                InvalidateImage(id);
+            }
         }
         if (reuse == null) global.Add(image);
         if (project) scope.Add(image with { Folder = folder, Alias = image.Name == name ? "" : name });
@@ -273,52 +279,71 @@ internal sealed partial class ResourceManager
         if (Digest(file) != image.Checksum) throw new IOException("复用目标校验失败。");
     }
 
-    internal Task<ImportBatch> ScanAsync(string? project, string folder, CancellationToken token,
-        Action<string>? progress = null) => Task.Run(() =>
+    internal async Task<ImportBatch> ScanAsync(string? project, string folder, CancellationToken token,
+        Action<string>? progress = null)
     {
-        lock (_importGate)
+        if (project == null && folder is "" or "images")
         {
-            var batch = new ImportBatch(Guid.NewGuid().ToString("N"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                "手动扫描 · " + (project ?? Root) + " / " + folder);
-            var files = Store.ListImages(project).Where(image =>
-            {
-                string path = project != null ? image.Folder : Path.GetDirectoryName(image.RelativePath)!.Replace('\\','/');
-                return folder == "" || path == folder || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
-            }).DistinctBy(i => i.Id).ToList();
-            foreach (var image in files) batch.Items.Add(new(image.RelativePath, image.Folder));
-            Store.BeginImport(batch);
-            var seen = new Dictionary<string, int>();
-            for (int i = 0; i < files.Count; i++)
-            {
-                if (token.IsCancellationRequested) break;
-                var image = files[i];
-                progress?.Invoke($"{i + 1} / {files.Count}    {image.Caption}");
-                var item = batch.Items[i];
-                try
-                {
-                    VerifyExisting(image);
-                    string firstId = "";
-                    if (seen.TryGetValue(image.Checksum, out int first))
-                    {
-                        firstId = files[first].Id.ToString("N");
-                        if (batch.Items[first].Match == "")
-                        {
-                            batch.Items[first] = batch.Items[first] with { Match = image.Id.ToString("N") };
-                            Store.SaveImport(batch, first);
-                        }
-                    }
-                    else seen.Add(image.Checksum, i);
-                    batch.Items[i] = item with { Result = "已检查", Resource = image.Id.ToString("N"),
-                        Hash = image.Checksum, Match = firstId, Detail = image.Caption };
-                }
-                catch (Exception ex) { batch.Items[i] = item with { Result = "失败", Detail = ex.Message }; }
-                Store.SaveImport(batch, i);
-            }
-            batch.State = token.IsCancellationRequested ? "已取消" : "扫描完成";
-            Store.SaveImport(batch, -1);
-            return batch;
+            var result = await RunJobAsync(Job.Scan, token, progress);
+            return result.Batch ?? throw new IOException(result.Detail);
         }
-    });
+        return await Task.Run(() =>
+        {
+            lock (_importGate) return Scan(project, folder, token, progress, "手动");
+        });
+    }
+
+    private ImportBatch Scan(string? project, string folder, CancellationToken token, Action<string>? progress, string source, int retries = 0, Action? retry = null)
+    {
+        var batch = new ImportBatch(Guid.NewGuid().ToString("N"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+            source + "扫描 · " + (project ?? Root) + " / " + folder);
+        var files = Store.ListImages(project).Where(image =>
+        {
+            string path = project != null ? image.Folder : Path.GetDirectoryName(image.RelativePath)!.Replace('\\','/');
+            return folder == "" || path == folder || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+        }).DistinctBy(i => i.Id).ToList();
+        foreach (var image in files) batch.Items.Add(new(image.RelativePath, image.Folder));
+        Store.BeginImport(batch);
+        var ignored = Store.IgnoredGroups();
+        var seen = new Dictionary<string, List<int>>();
+        for (int i = 0; i < files.Count; i++)
+        {
+            if (token.IsCancellationRequested) break;
+            var image = files[i];
+            progress?.Invoke($"{i + 1} / {files.Count}    {image.Caption}");
+            var item = batch.Items[i];
+            try
+            {
+                FileRetry.Run(() => VerifyExisting(image), retries, token, retry);
+                string id = image.Id.ToString("N");
+                string firstId = "";
+                if (!seen.TryGetValue(image.Checksum, out var prior)) seen[image.Checksum] = prior = [];
+                ignored.TryGetValue(image.Checksum, out var groups);
+                // Earlier items may still need their first visible match.
+                foreach (int index in prior)
+                {
+                    var previous = batch.Items[index];
+                    if (groups != null && groups.Any(g => g.Contains(id) && g.Contains(previous.Resource))) continue;
+                    if (firstId == "") firstId = previous.Resource;
+                    if (previous.Match == "")
+                    {
+                        batch.Items[index] = previous with { Match = id };
+                        Store.SaveImport(batch, index);
+                    }
+                    if (groups == null) break;
+                }
+                prior.Add(i);
+                batch.Items[i] = item with { Result = "已检查", Resource = image.Id.ToString("N"),
+                    Hash = image.Checksum, Match = firstId, Detail = image.Caption };
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { batch.Items[i] = item with { Result = "失败", Detail = ex.Message }; }
+            Store.SaveImport(batch, i);
+        }
+        batch.State = token.IsCancellationRequested ? "已取消" : "扫描完成";
+        Store.SaveImport(batch, -1);
+        return batch;
+    }
 
     private static string Join(string path, string part) => path.Length == 0 ? part :
         part.Length == 0 ? path : path + "/" + part;

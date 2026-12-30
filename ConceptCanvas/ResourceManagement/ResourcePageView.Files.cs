@@ -79,6 +79,31 @@ public partial class ResourcePageView
         yield return new("粘贴到此处", Key.V, ctrl, Writable(path) && _clipboard != null, () => PasteEntries(path));
         yield return new("重命名", Key.F2, ModifierKeys.None, valid && entries.Length == 1,
             () => AskName(ParentPath(entries[0].Path), entries[0]));
+        if (entries.Length > 0 && entries.All(i => i.Image != null && i.Path.StartsWith(Global + "/")))
+            yield return new("移入资源回收站…", Key.Delete, ModifierKeys.None, true, () => TrashImages(entries));
+    }
+
+    private async void TrashImages(Entry[] entries)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var manager = ResourceManager.Shared;
+            var images = entries.Select(i => i.Image!).ToArray();
+            if (images.Any(i => ResourceDrafts.HasPending(i.Id)))
+            {
+                Status.Text = "请先保存所选图片的属性草稿。";
+                return;
+            }
+            var plans = await Task.Run(() => manager.Store.PlanTrash(images));
+            if (!IsLoaded || new TrashWindow(plans) { Owner = Window.GetWindow(this) }.ShowDialog() != true) return;
+            if (images.Any(i => ResourceDrafts.HasPending(i.Id))) throw new IOException("属性草稿有变化，请先保存。");
+            await manager.TrashAsync(plans);
+            if (IsLoaded) await ReloadAsync($"已将 {plans.Length} 张图片移入资源回收站。");
+        }
+        catch (Exception ex) { Status.Text = "移入回收站失败 · " + ex.Message; }
+        finally { _busy = false; }
     }
 
     private bool HandleFileKey(Key key)

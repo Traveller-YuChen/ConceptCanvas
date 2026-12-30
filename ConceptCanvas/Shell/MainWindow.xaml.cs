@@ -20,6 +20,12 @@ namespace ConceptCanvas.Shell
             _viewModel = new MainWindowViewModel();
             InitializeComponent();
 
+            Notices.CountChanged += count =>
+            {
+                UnreadBadge.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                UnreadText.Text = count > 99 ? "99+" : count.ToString();
+                Bell.ToolTip = count == 0 ? "通知" : $"通知 · {count} 条未读";
+            };
             DataContext = _viewModel;
             _viewModel.PropertyChanged += (_, _) => System.Windows.Input.CommandManager.InvalidateRequerySuggested();
             _viewModel.PropertyChanged += (_, change) =>

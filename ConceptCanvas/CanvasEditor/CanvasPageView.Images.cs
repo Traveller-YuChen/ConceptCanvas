@@ -22,7 +22,7 @@ internal sealed class ImageElementView : CanvasElementView
         BorderBrush = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(1),
         ToolTip = "拖动等比缩放"
     };
-    private int _level;
+    private int _level, _requestedLevel;
     private int _request;
     internal CanvasImage Model => (CanvasImage)Element;
     internal ImageSource? Displayed => _image.Source;
@@ -50,10 +50,10 @@ internal sealed class ImageElementView : CanvasElementView
         if (id != Model.ResourceId) return;
         Dispatcher.InvokeAsync(() =>
         {
-            int level = _level;
+            int level = _requestedLevel;
             Release();
             if (!IsLoaded || level == 0) return;
-            _level = level;
+            _requestedLevel = _level = level;
             _pending = ShowLevelAsync(level, ++_request);
         });
     }
@@ -62,7 +62,7 @@ internal sealed class ImageElementView : CanvasElementView
     {
         _request++;
         _image.Source = null;
-        _level = 0;
+        _requestedLevel = _level = 0;
     }
 
     private Task _pending = Task.CompletedTask;
@@ -71,7 +71,7 @@ internal sealed class ImageElementView : CanvasElementView
     {
         int size = ImageCache.Level(Math.Max(Width, Height) * scale);
         if (_level == size) return _pending;
-        _level = size;
+        _requestedLevel = _level = size;
         return _pending = ShowLevelAsync(size, ++_request);
     }
 

@@ -289,6 +289,8 @@
                     </Style>
                 </ScrollViewer.Style>
                 <StackPanel Margin="16,12">
+                    <Button x:Name="Maintenance" Content="定时任务与执行历史…" Style="{StaticResource PanelAction}"
+                            Click="OpenMaintenance" HorizontalAlignment="Left" Margin="0,0,0,14"/>
                     <TextBlock Text="图片导入 · 内容重复时" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <ComboBox Style="{StaticResource PanelCombo}" x:Name="Independent" Margin="0,8,0,12" MinHeight="28" AutomationProperties.Name="内容重复处理">
                         <ComboBoxItem Content="静默记录，保留独立副本"/>

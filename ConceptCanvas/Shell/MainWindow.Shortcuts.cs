@@ -36,6 +36,12 @@ public partial class MainWindow
         GuideOffset.Y = Math.Clamp(y, 0, Math.Max(0, GuideArea.ActualHeight - Guide.ActualHeight));
     }
 
+    private void ToggleNotices(object sender, RoutedEventArgs e)
+    {
+        if (Guide.IsVisible) ToggleGuide(sender, e);
+        Notices.SetOpen(!Notices.IsOpen);
+    }
+
     private void ToggleGuide(object sender, RoutedEventArgs e)
     {
         if (Guide.IsVisible)
@@ -46,6 +52,7 @@ public partial class MainWindow
             return;
         }
 
+        Notices.SetOpen(false);
         _previousFocus = Keyboard.FocusedElement;
         Guide.Visibility = Visibility.Visible;
         Guide.StartSearch();
@@ -55,6 +62,7 @@ public partial class MainWindow
     {
         if (Guide.IsVisible && !Guide.IsMouseOver && !GuideButton.IsMouseOver)
             ToggleGuide(this, e);
+        if (Notices.IsOpen && !Notices.IsMouseOver && !Bell.IsMouseOver) Notices.SetOpen(false);
         base.OnPreviewMouseDown(e);
     }
 
@@ -62,6 +70,13 @@ public partial class MainWindow
     {
         base.OnPreviewKeyDown(e);
         if (e.Handled) return;
+        if (Notices.IsOpen && e.Key == Key.Escape)
+        {
+            Notices.SetOpen(false);
+            e.Handled = true;
+            return;
+        }
+        if (Notices.IsKeyboardFocusWithin && e.Key is Key.Delete or Key.Back) return;
         var modifiers = Keyboard.Modifiers;
         bool backwards = modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
         if ((e.Key == Key.F1 && modifiers == ModifierKeys.None) ||

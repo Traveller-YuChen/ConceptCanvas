@@ -34,6 +34,12 @@ internal sealed class StagedImage : IDisposable
         _published = target;
     }
 
+    internal void Replace(string target, string preserved)
+    {
+        File.Replace(_temporary, target, preserved);
+        _committed = true;
+    }
+
     internal void Commit() => _committed = true;
     private bool _committed;
     public void Dispose()
