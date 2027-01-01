@@ -360,11 +360,20 @@
                         <ComboBoxItem Content="合并显示"/>
                     </ComboBox>
                     <TextBlock Text="合并显示尚未开放。" Foreground="{DynamicResource Brush.TextSecondary}" Margin="0,6,0,0"/>
-                    <TextBlock Text="全局资源库" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
+                    <TextBlock Text="存储位置" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
                                Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBlock x:Name="DraftPath" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBlock Text="全局资源库" Margin="0,4" Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <TextBlock x:Name="LibraryPath" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
                     <Button x:Name="PickLibrary" Click="SelectLibrary" Content="选择资源库…" Style="{StaticResource PanelAction}"
                             HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                    <WrapPanel x:Name="PortablePaths" Visibility="Collapsed">
+                        <Button Content="使用便携版默认库" Style="{StaticResource PanelAction}"
+                                Margin="0,6,6,0" Click="UseDefaultLibrary"/>
+                        <Button x:Name="LegacyLibrary" Content="连接旧版资源库…" Style="{StaticResource PanelAction}"
+                                Margin="0,6,0,0" Click="ConnectLegacyLibrary"/>
+                    </WrapPanel>
                     <TextBlock Text="重启生效。切换不会迁移文件，旧库图片可能暂时不可用。" TextWrapping="Wrap"
                                Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextSecondary}"/>
                 </StackPanel>

@@ -18,7 +18,14 @@ namespace ConceptCanvas.Dialogs
             WarnCrossLibraryCut.IsChecked = prefs.WarnCrossLibraryCut;
             Independent.SelectionChanged += SaveImportSettings;
             WarnCrossLibraryCut.Click += SaveImportSettings;
+            DraftPath.Text = "新建文本的默认保存位置：" + Workspace.WorkplaceLayout.DefaultStorageRoot;
             PickLibrary.IsEnabled = !LibraryRoot.Overridden;
+            if (Workspace.WorkplaceLayout.Portable && !LibraryRoot.Overridden)
+            {
+                PortablePaths.Visibility = Visibility.Visible;
+                LegacyLibrary.Visibility = System.IO.Directory.Exists(LegacyPath) ? Visibility.Visible : Visibility.Collapsed;
+                LegacyLibrary.ToolTip = LegacyPath;
+            }
             LibraryPath.Text = (LibraryRoot.Overridden ? "环境变量指定 " : "") + LibraryRoot.Resolve();
             Loaded += (_, _) =>
             {
@@ -100,10 +107,27 @@ namespace ConceptCanvas.Dialogs
         {
             var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择已有资源库或空目录（不迁移文件）" };
             if (dialog.ShowDialog(this) != true) return;
+            ApplyLibrary(dialog.FolderName);
+        }
+
+        private static string LegacyPath => System.IO.Path.Combine(LibraryRoot.LegacyData, "Resources");
+
+        private void ConnectLegacyLibrary(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, $"下次启动使用以下旧库，后续导入也会写入此处。不会复制或合并文件。\n\n{LegacyPath}",
+                "连接旧版资源库", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                ApplyLibrary(LegacyPath);
+        }
+
+        private void UseDefaultLibrary(object sender, RoutedEventArgs e) => ApplyLibrary(LibraryRoot.DefaultLibrary, true);
+
+        private void ApplyLibrary(string folder, bool create = false)
+        {
             try
             {
-                LibraryRoot.Select(dialog.FolderName);
-                LibraryPath.Text = "下次启动使用 " + dialog.FolderName;
+                if (create) System.IO.Directory.CreateDirectory(folder);
+                LibraryRoot.Select(folder);
+                LibraryPath.Text = "下次启动使用 " + folder;
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "资源库不可用"); }
         }

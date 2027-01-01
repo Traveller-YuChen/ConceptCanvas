@@ -34,6 +34,25 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        if (AppContext.TryGetSwitch("ConceptCanvas.Portable", out bool portable) && portable)
+        {
+            try
+            {
+                string data = System.IO.Path.Combine(AppContext.BaseDirectory, "Data");
+                System.IO.Directory.CreateDirectory(data);
+                using var probe = new System.IO.FileStream(System.IO.Path.Combine(data, System.IO.Path.GetRandomFileName()),
+                    System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None,
+                    4096, System.IO.FileOptions.DeleteOnClose);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                _exitingBeforeStartup = true;
+                MessageBox.Show("无法写入程序旁的 Data 目录。请把整个压缩包解压到可写文件夹后再启动。\n\n" + ex.Message,
+                    "概念画布 · 便携版", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown();
+                return;
+            }
+        }
         StartupUri = new Uri("Shell/MainWindow.xaml", UriKind.Relative);
         base.OnStartup(e);
         _maintenance.Tick += CheckJobs;

@@ -434,6 +434,14 @@ internal static class CanvasChecks
                 viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Auto, "面板滚动模式错误");
         }
         CheckList(window.Guide.Categories, false);
+        var guide = window.Guide;
+        guide.Search.Text = "资源 撤销";
+        Require(guide.Entries.Items.Count > 0, "操作说明未按多关键词查找");
+        guide.Search.Text = "Ctrl + S";
+        Require(guide.Entries.Items.Count > 0 &&
+            guide.Entries.Items.Cast<object>().All(entry => !entry.ToString()!.Contains("Ctrl+Shift")),
+            "快捷键搜索混入其他组合键");
+        guide.Search.Clear();
         CheckList(window.History.UndoRows, true);
         CheckList(window.History.RedoRows, true);
         Require(VirtualizingPanel.GetVirtualizationMode(window.History.UndoRows) == VirtualizationMode.Recycling,

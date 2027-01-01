@@ -13,7 +13,7 @@
                           StrokeEndLineCap="Round" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                 </Button>
                 <Grid>
-                    <TextBlock Text="操作说明" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="操作说明  ·  F1" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <Thumb x:Name="DragHandle" Focusable="False">
                         <Thumb.Template>
                             <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
@@ -28,7 +28,7 @@
                 <Path Data="M13,7 A6,6 0 1 1 1,7 A6,6 0 1 1 13,7 M11.5,11.5 L16,16"
                       HorizontalAlignment="Left" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                       Stroke="{DynamicResource Brush.TextSecondary}" StrokeThickness="1.5" StrokeEndLineCap="Round"/>
-                <TextBlock x:Name="Hint" Text="搜索所有分类中的操作或快捷键" FontSize="13"
+                <TextBlock x:Name="Hint" Text="搜操作或快捷键，例如「资源 撤销」「Ctrl+S」" FontSize="13"
                            VerticalAlignment="Center" Margin="36,0,0,0" IsHitTestVisible="False"
                            Foreground="{DynamicResource Brush.TextSecondary}"/>
                 <Button x:Name="ClearButton" Style="{StaticResource PanelAction}" Content="×" FontSize="17"
@@ -65,18 +65,16 @@
                                                    Margin="0,10,0,0"/>
                                         <Border Padding="0,9" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.TabStripBorder}">
                                             <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Action}" TextWrapping="Wrap" FontSize="13"
-                                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                                <Border Grid.Column="1" CornerRadius="5" Padding="7,3" MaxWidth="164"
-                                                        Background="{DynamicResource Brush.AppBackground}" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Gesture}" TextWrapping="Wrap" TextAlignment="Center"
-                                                               Foreground="{DynamicResource Brush.TabSelectedForeground}"/>
-                                                </Border>
-                                            </Grid>
+                                                <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Text="{Binding Action}" TextWrapping="Wrap" FontSize="14"
+                                                       FontWeight="SemiBold" Margin="0,0,6,4"/>
+                                            <TextBlock Grid.Row="1" Text="{Binding Gesture}" TextWrapping="Wrap"
+                                                       LineHeight="20" Margin="0,0,6,0"
+                                                       Foreground="{DynamicResource Brush.TextSecondary}"/>
+                                        </Grid>
                                         </Border>
                                     </StackPanel>
                                 </DataTemplate>

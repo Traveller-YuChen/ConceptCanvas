@@ -52,8 +52,7 @@ internal sealed record BrowserPreferences(string Location = "主页", string? Pr
     internal static event Action? Changed;
     private static readonly string FileName = LibraryRoot.Overridden
         ? Path.Combine(AppContext.BaseDirectory, ".runtime-data", "browser.json")
-        : Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ConceptCanvas", "browser.json");
+        : Path.Combine(LibraryRoot.Data, "browser.json");
     internal static BrowserPreferences Current { get; private set; } = Load();
 
     private static BrowserPreferences Load()

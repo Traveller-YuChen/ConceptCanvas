@@ -4,8 +4,11 @@ namespace ConceptCanvas.ResourceManagement;
 
 internal static class LibraryRoot
 {
-    private static readonly string Data = Path.Combine(
+    private static readonly bool Portable = AppContext.TryGetSwitch("ConceptCanvas.Portable", out bool flag) && flag;
+    internal static readonly string LegacyData = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ConceptCanvas");
+    internal static readonly string Data = Portable ? Path.Combine(AppContext.BaseDirectory, "Data") : LegacyData;
+    internal static string DefaultLibrary => Path.Combine(Data, "Resources");
     private static readonly string Setting = Path.Combine(Data, "library-root.txt");
     internal static bool Overridden => Path.IsPathFullyQualified(
         Environment.GetEnvironmentVariable("CONCEPTCANVAS_RESOURCES") ?? "");
@@ -21,8 +24,7 @@ internal static class LibraryRoot
             catch (UnauthorizedAccessException) { path = ""; }
             if (Path.IsPathFullyQualified(path)) return path;
         }
-        if (AppContext.TryGetSwitch("ConceptCanvas.Installed", out bool installed) && installed)
-            return Path.Combine(Data, "Resources");
+        if (Portable) return DefaultLibrary;
         return Choose(Path.Combine(Data, "Resources"), AppContext.BaseDirectory);
     }
 
@@ -155,7 +157,7 @@ internal static class LibraryRoot
         ValidateSelection(path);
         Directory.CreateDirectory(Data);
         var temp = Setting + "." + Guid.NewGuid().ToString("N");
-        try { File.WriteAllText(temp, path); File.Move(temp, Setting, true); }
+        try { File.WriteAllText(temp, Portable && string.Equals(path, DefaultLibrary, StringComparison.OrdinalIgnoreCase) ? "" : path); File.Move(temp, Setting, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

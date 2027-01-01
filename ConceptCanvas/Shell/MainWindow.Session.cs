@@ -20,7 +20,7 @@ public partial class MainWindow
     }
     // A portable build can be launched from a shortcut with a different working directory.
     internal static string SessionPath { get; } = Path.Combine(
-        WorkplaceLayout.Installed || File.Exists(Path.Combine(WorkplaceLayout.ProjectRoot, "ConceptCanvas.csproj"))
+        WorkplaceLayout.Portable || File.Exists(Path.Combine(WorkplaceLayout.ProjectRoot, "ConceptCanvas.csproj"))
             ? WorkplaceLayout.ProjectRoot : AppContext.BaseDirectory, ".runtime-data", "session.json");
     internal Task SessionReady { get; private set; } = Task.CompletedTask;
 
@@ -75,7 +75,7 @@ public partial class MainWindow
         if (!File.Exists(SessionPath) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
             WindowState = WindowState.Maximized;
-            if (WorkplaceLayout.Installed && !File.Exists(SessionPath) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            if (WorkplaceLayout.Portable && !File.Exists(SessionPath) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             {
                 try
                 {

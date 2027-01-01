@@ -1,13 +1,13 @@
-"""Create the v0.07 per-user x64 MSI from the tracked working files."""
+"""Create the v0.07.1 portable x64 ZIP from the tracked working files."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from subprocess import run, check_output
 import shutil
-import sys
+from zipfile import ZipFile, ZIP_DEFLATED
 
 here = Path(__file__).resolve().parent
 repo = here.parent
-name = "ConceptCanvas-0.07-win-x64.msi"
+name = "ConceptCanvas-v0.07.1-Portable-win-x64.zip"
 out = repo / "ConceptCanvas" / "artifacts" / name
 if out.exists():
     raise SystemExit(f"请先移走旧安装包 {out}")
@@ -24,12 +24,21 @@ with TemporaryDirectory(dir=out.parent, prefix="cc-") as temp:
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
     run(["pwsh", "-NoProfile", "-File", here / "Compile.ps1"], cwd=work, check=True)
-    shutil.copyfile(here / "Readme.txt", work / "payload" / "Readme.txt")
-    run([sys.executable, here / "cab.py"], cwd=work, check=True)
-    cab = run(["makecab.exe", "/F", "cc.ddf"], cwd=work, stdout=-1)
-    if cab.returncode:
-        raise SystemExit(cab.stdout[-900:].decode("mbcs", errors="replace"))
-    run([sys.executable, here / "msi.py"], cwd=work, check=True)
-    with out.open("xb") as target, (work / name).open("rb") as source:
-        shutil.copyfileobj(source, target)
+    payload = work / "payload"
+    shutil.copyfile(here / "Readme.txt", payload / "先读我.txt")
+    source = work / "packsrc"
+    with ZipFile(payload / "Source.zip", "w", ZIP_DEFLATED) as archive:
+        for rel in paths.decode().rstrip(chr(0)).split(chr(0)):
+            archive.write(source / rel, rel)
+        for item in ("build.py", "Compile.ps1", "Readme.txt"):
+            archive.write(here / item, "packaging/" + item)
+    with ZipFile(work / name, "w", ZIP_DEFLATED, compresslevel=6) as archive:
+        for f in sorted(payload.rglob("*")):
+            if f.is_file():
+                archive.write(f, "ConceptCanvas/" + f.relative_to(payload).as_posix())
+    with ZipFile(work / name) as archive:
+        if archive.testzip() is not None:
+            raise RuntimeError("压缩包校验失败")
+    with out.open("xb") as target, (work / name).open("rb") as package:
+        shutil.copyfileobj(package, target)
     print(out)

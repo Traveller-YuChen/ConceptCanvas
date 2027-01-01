@@ -10,7 +10,7 @@ $env:NUGET_PACKAGES="$env:USERPROFILE\.nuget\packages"
 $net="C:\Program Files\dotnet"
 $cfg="$PWD\offlineCC.config"
 '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content $cfg
-& "$net\dotnet.exe" "$net\sdk\9.0.321\MSBuild.dll" packsrc\ConceptCanvas\ConceptCanvas.csproj -restore -t:Build -p:Configuration=Release -p:InstallerBuild=true -p:NuGetAudit=false "-p:RestoreConfigFile=$cfg" -p:UseSharedCompilation=false -p:DebugType=None -p:DebugSymbols=false -nr:false -v:minimal
+& "$net\dotnet.exe" "$net\sdk\9.0.321\MSBuild.dll" packsrc\ConceptCanvas\ConceptCanvas.csproj -restore -t:Build -p:Configuration=Release -p:PortableBuild=true -p:NuGetAudit=false "-p:RestoreConfigFile=$cfg" -p:UseSharedCompilation=false -p:DebugType=None -p:DebugSymbols=false -nr:false -v:minimal
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
 $ErrorActionPreference="Stop"
 $net="C:\Program Files\dotnet"
