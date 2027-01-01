@@ -369,7 +369,7 @@
                     <Button x:Name="PickLibrary" Click="SelectLibrary" Content="选择资源库…" Style="{StaticResource PanelAction}"
                             HorizontalAlignment="Left" Margin="0,8,0,0"/>
                     <WrapPanel x:Name="PortablePaths" Visibility="Collapsed">
-                        <Button Content="使用便携版默认库" Style="{StaticResource PanelAction}"
+                        <Button Content="恢复默认资源库" Style="{StaticResource PanelAction}"
                                 Margin="0,6,6,0" Click="UseDefaultLibrary"/>
                         <Button x:Name="LegacyLibrary" Content="连接旧版资源库…" Style="{StaticResource PanelAction}"
                                 Margin="0,6,0,0" Click="ConnectLegacyLibrary"/>

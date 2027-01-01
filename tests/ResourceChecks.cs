@@ -1086,8 +1086,8 @@ internal static class ResourceChecks
 
     private static void CheckLibraries(string source, ImageResource sample, Action<Task> wait)
     {
-        string root = Path.GetFullPath("旧版图库"), app = Path.GetFullPath("程序");
-        Check(LibraryRoot.Choose(root, app) == Path.Combine(app, "Resource"), "首次使用位置错误");
+        string root = Path.GetFullPath("旧版图库");
+        Check(LibraryRoot.DefaultLibrary == Path.Combine(ConceptCanvas.Workspace.WorkplaceLayout.RuntimeRoot, "Resources"), "首次使用位置错误");
         Directory.CreateDirectory(Path.Combine(root, "images"));
         string relative = Path.Combine("images", sample.Checksum + sample.Extension);
         File.Copy(source, Path.Combine(root, relative));
@@ -1117,7 +1117,7 @@ internal static class ResourceChecks
         var manager = new ResourceManager(root);
         var restored = (CanvasImage)CanvasFile.Read(path).Elements.Single();
         wait(manager.Cache.GetAsync(restored.ResourceId, 128));
-        Check(LibraryRoot.Choose(root, app) == root && manager.Store.ListImages().Single().Id == oldId &&
+        Check(manager.Store.ListImages().Single().Id == oldId &&
             bytes.SequenceEqual(File.ReadAllBytes(path)), "旧库迁移改变原画布或丢失资源");
         using (var db = new Sqlite(database))
             Check(db.Run("SELECT ResourceId FROM Refs") == oldId.ToString("N"), "迁移丢失画布引用");

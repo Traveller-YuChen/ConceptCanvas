@@ -106,7 +106,7 @@ namespace ConceptCanvas.Workspace
                 }
             }
 
-            return Environment.CurrentDirectory;
+            return AppContext.BaseDirectory;
         }
     }
 }

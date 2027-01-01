@@ -20,7 +20,7 @@ namespace ConceptCanvas.Dialogs
             WarnCrossLibraryCut.Click += SaveImportSettings;
             DraftPath.Text = "新建文本的默认保存位置：" + Workspace.WorkplaceLayout.DefaultStorageRoot;
             PickLibrary.IsEnabled = !LibraryRoot.Overridden;
-            if (Workspace.WorkplaceLayout.Portable && !LibraryRoot.Overridden)
+            if (!LibraryRoot.Overridden)
             {
                 PortablePaths.Visibility = Visibility.Visible;
                 LegacyLibrary.Visibility = System.IO.Directory.Exists(LegacyPath) ? Visibility.Visible : Visibility.Collapsed;
