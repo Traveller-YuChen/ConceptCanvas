@@ -13,7 +13,7 @@ public partial class CanvasPageView
 
     private void BeginLink(CanvasElementView source, Point position)
     {
-        StartDrag(MouseButton.Left, position);
+        StartDrag(MouseButton.Left, position, trackGeometry: false);
         if (_drag == null) return;
         PreviewLine.X1 = source.Center.X;
         PreviewLine.Y1 = source.Center.Y;

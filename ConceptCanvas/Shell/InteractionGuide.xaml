@@ -35,22 +35,13 @@
                         Padding="0" HorizontalAlignment="Right" Width="26" Height="26" Margin="0,0,5,0"
                         Visibility="Collapsed" AutomationProperties.Name="清空搜索" Click="ClearSearch"/>
             </Grid>
-            <ListBox x:Name="Categories" DockPanel.Dock="Left" Width="122" BorderThickness="0" Background="Transparent"
-                     AutomationProperties.Name="操作分类" FontSize="13" SelectionChanged="CategoryChanged"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox x:Name="Categories" DockPanel.Dock="Left" Width="122" Style="{StaticResource VerticalPanelList}"
+                     AutomationProperties.Name="操作分类" FontSize="13" SelectionChanged="CategoryChanged">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource PanelChoice}">
                         <Setter Property="Padding" Value="12,6"/>
                     </Style>
                 </ListBox.ItemContainerStyle>
-                <ListBox.Template>
-                    <ControlTemplate TargetType="ListBox">
-                        <ScrollViewer Focusable="False" Template="{StaticResource VerticalScrollTemplate}"
-                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <ItemsPresenter/>
-                        </ScrollViewer>
-                    </ControlTemplate>
-                </ListBox.Template>
             </ListBox>
             <Border DockPanel.Dock="Left" Margin="12,0,16,0" Width="1" Background="{DynamicResource Brush.TabStripBorder}"/>
             <DockPanel>

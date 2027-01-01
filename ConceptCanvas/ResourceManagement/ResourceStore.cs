@@ -168,6 +168,28 @@ internal sealed partial class ResourceStore(string root)
         db.Run("COMMIT");
     }
 
+    // 工作区移动只改已保存的路径。打开标签中的图片增删仍由下次保存提交。
+    internal void RelocateCanvases(string source, string destination, bool folder)
+    {
+        if (!File.Exists(_path)) return;
+        using var db = Open();
+        db.Run("BEGIN IMMEDIATE");
+        var changes = new List<(string Id, string Path)>();
+        string prefix = Path.TrimEndingDirectorySeparator(source) + Path.DirectorySeparatorChar;
+        // 使用 Windows 路径比较，避免 SQLite NOCASE 对非 ASCII 大小写的限制。
+        db.Query("SELECT Id, Path FROM Canvases", row =>
+        {
+            string path = row(1);
+            if (folder && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                changes.Add((row(0), Path.Combine(destination, path[prefix.Length..])));
+            else if (!folder && string.Equals(path, source, StringComparison.OrdinalIgnoreCase))
+                changes.Add((row(0), destination));
+        });
+        foreach (var change in changes)
+            db.Run("UPDATE Canvases SET Path=? WHERE Id=?", change.Path, change.Id);
+        db.Run("COMMIT");
+    }
+
     // An externally copied file may still have the original CanvasId. Fork on its next save.
     internal Guid Index(Guid canvasId, string path, IEnumerable<CanvasElement> elements, bool opening)
     {

@@ -183,26 +183,21 @@ public sealed partial class CanvasPageController
         }
         if (batch == null) EndBodySession();
         else BreakTyping();
+        var source = redo ? _redo : _undo;
+        var destination = redo ? _undo : _redo;
         do
         {
-            var edit = Top(redo)!;
-            if (redo)
-            {
-                edit.Redo();
-                _redo.RemoveFirst();
-                _undo.AddFirst(edit);
-                TrimHistory();
-            }
-            else
-            {
-                edit.Undo();
-                _undo.RemoveFirst();
-                _redo.AddFirst(edit);
-                TrimHistory();
-            }
+            var entry = source.First!;
+            var edit = entry.Value;
+            if (redo) edit.Redo();
+            else edit.Undo();
+            // 操作成功后才移动原链表节点，整组回放无需逐项分配新节点。
+            source.RemoveFirst();
+            destination.AddFirst(entry);
             if (edit.Delta is { } delta)
                 caret = delta.Start + (redo ? delta.Inserted.Length : delta.Removed.Length);
-        } while (local == null && !singleStep && batch != null && Top(redo)?.Group == batch);
+        } while (local == null && !singleStep && batch != null && source.First?.Value.Group == batch);
+        TrimHistory();
         UpdateSavedState();
         return true;
     }
@@ -212,9 +207,9 @@ public sealed partial class CanvasPageController
         State.LastModifiedTime = DateTime.Now;
         // The oldest reachable state is no longer the saved file after eviction.
         bool saved = !_historyTruncated && _undo.Count == 0;
+        bool changed = State.IsSaved != saved;
+        if (changed) State.IsSaved = saved;
         HistoryChanged?.Invoke();
-        if (State.IsSaved == saved) return;
-        State.IsSaved = saved;
-        NotifyPropertyChanged(nameof(SaveStatus));
+        if (changed) NotifyPropertyChanged(nameof(SaveStatus));
     }
 }

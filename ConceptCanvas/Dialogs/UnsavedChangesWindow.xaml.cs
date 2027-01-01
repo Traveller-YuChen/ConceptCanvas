@@ -7,7 +7,7 @@ public partial class UnsavedChangesWindow : Window
 {
     public bool SaveRequested { get; private set; }
 
-    internal Action? SaveText { get; set; }
+    internal Func<bool>? SaveText { get; set; }
 
     public UnsavedChangesWindow(string title, string path)
     {
@@ -22,7 +22,14 @@ public partial class UnsavedChangesWindow : Window
 
     private void Save(object sender, RoutedEventArgs e)
     {
-        try { SaveText?.Invoke(); }
+        try
+        {
+            if (SaveText?.Invoke() == false)
+            {
+                DialogResult = false;
+                return;
+            }
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             SaveError.Text = "保存失败，修改仍保留。请重试或取消。\n" + ex.Message;

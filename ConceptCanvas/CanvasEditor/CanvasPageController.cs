@@ -1,3 +1,4 @@
+using System.IO;
 using ConceptCanvas.Workspace;
 using ConceptCanvas.ResourceManagement;
 namespace ConceptCanvas.CanvasEditor;
@@ -30,6 +31,7 @@ public sealed partial class CanvasPageController : PageControllerBase
         }
     }
 
+    private DocumentVersion _diskVersion = new(null);
     public Guid CanvasId { get; private set; } = Guid.NewGuid();
     private readonly List<CanvasElement> _elements = new();
     public IReadOnlyList<CanvasElement> Elements => _elements;
@@ -56,7 +58,8 @@ public sealed partial class CanvasPageController : PageControllerBase
     protected override async Task OnInitializeAsync()
     {
         if (string.IsNullOrEmpty(FilePath)) return;
-        var data = await Task.Run(() => CanvasFile.Read(FilePath));
+        var (data, version) = await Task.Run(() => CanvasFile.ReadVersioned(FilePath));
+        _diskVersion = version;
         CanvasId = data.CanvasId;
         _elements.AddRange(data.Elements);
         _edges.AddRange(data.Edges);
@@ -70,13 +73,44 @@ public sealed partial class CanvasPageController : PageControllerBase
         NotifyPropertyChanged(nameof(FilePath));
     }
 
-    public void SaveTo(string path)
+    private bool IsCurrent(string path) => FilePath.Length > 0 &&
+        string.Equals(Path.GetFullPath(FilePath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+
+    public void SaveTo(string path) =>
+        Save(path, IsCurrent(path) ? _diskVersion : new DocumentVersion(null));
+
+    internal void SaveConfirmed(string path, DocumentConflictException conflict)
+    {
+        if (!string.Equals(Path.GetFullPath(path), conflict.Target, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("保存目标已变化，请重新选择。");
+        Save(path, conflict.Current);
+    }
+
+    internal string? SaveCopy(string path)
+    {
+        if (IsCurrent(path) || !path.EndsWith(CanvasFile.Extension, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请为副本选择新的 .ccanvas 文件名。");
+        if (View is CanvasPageView canvas) canvas.PrepareSave();
+        var (x, y, zoom) = CameraState;
+        var id = Guid.NewGuid();
+        CanvasFile.Write(path, Elements, Edges, x, y, zoom, overwrite: false, canvasId: id);
+        try
+        {
+            ResourceManager.Shared.Store.Index(id, path, Elements, false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return "副本资源索引更新失败，重新打开副本时将重试。" + ex.Message;
+        }
+    }
+
+    private void Save(string path, DocumentVersion expected)
     {
         if (View is CanvasPageView canvas) canvas.PrepareSave();
         var (x, y, zoom) = CameraState;
-        Guid id = FilePath.Length > 0 && !string.Equals(FilePath, path, StringComparison.OrdinalIgnoreCase)
-            ? Guid.NewGuid() : CanvasId;
-        CanvasFile.Write(path, Elements, Edges, x, y, zoom, canvasId: id);
+        Guid id = FilePath.Length > 0 && !IsCurrent(path) ? Guid.NewGuid() : CanvasId;
+        _diskVersion = CanvasFile.Write(path, Elements, Edges, x, y, zoom, canvasId: id, expected: expected);
         CanvasId = id;
         State.Path = path;
         UpdateIndex(false);

@@ -1,4 +1,5 @@
 using ConceptCanvas.CanvasEditor;
+using ConceptCanvas.Workspace;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,11 +32,19 @@ public partial class MainWindow
         }
     }
 
+    private static EntryKind CreationKind(object tag) => tag switch
+    {
+        "文本" => EntryKind.Text,
+        "画布" => EntryKind.Canvas,
+        "文件夹" => EntryKind.Folder,
+        _ => throw new ArgumentException("未知的新建类型。", nameof(tag))
+    };
+
     private async void CreateFromMenu(object sender, RoutedEventArgs e) =>
-        await StartCreationAsync((string)((MenuItem)sender).Tag, _menuTarget);
+        await StartCreationAsync(CreationKind(((MenuItem)sender).Tag), _menuTarget);
 
     private async void CreateFromBar(object sender, RoutedEventArgs e) =>
-        await StartCreationAsync((string)((Button)sender).Tag,
+        await StartCreationAsync(CreationKind(((Button)sender).Tag),
             FolderTree.IsVisible ? FolderTree.SelectedItem as TreeViewItem : null);
 
     private void CancelCreation()
@@ -52,7 +61,7 @@ public partial class MainWindow
         }
     }
 
-    private async Task StartCreationAsync(string kind, TreeViewItem? selected, Entry? rename = null)
+    private async Task StartCreationAsync(EntryKind kind, TreeViewItem? selected, Entry? rename = null)
     {
         if (_folder == null || selected != null && !selected.IsVisible) return;
         Query.Clear();
@@ -70,10 +79,11 @@ public partial class MainWindow
             if (id != _creationId || !folder.IsVisible || !folder.IsExpanded) return;
         }
 
-        string suffix = rename != null ? (rename.IsFolder ? "" : Path.GetExtension(rename.Path)) : kind switch { "文本" => ".md", "画布" => CanvasFile.Extension, _ => "" };
+        string suffix = rename == null ? WorkspaceNames.DefaultExtension(kind) :
+            rename.IsFolder ? "" : Path.GetExtension(rename.Path);
         var input = new TextBox { FontSize = 12, Text = rename != null ? Path.GetFileName(rename.Path) : "未命名" + suffix, Style = (Style)FindResource("PanelInput"),
             Padding = new Thickness(4, 0, 4, 0), VerticalContentAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(input, rename == null ? "新建" + kind + "名称" : "重命名");
+        System.Windows.Automation.AutomationProperties.SetName(input, rename == null ? "新建" + (kind switch { EntryKind.Folder => "文件夹", EntryKind.Canvas => "画布", _ => "文本" }) + "名称" : "重命名");
         var hint = new TextBlock { Text = "↳ " + new DirectoryInfo(directory).Name, FontSize = 11,
             TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = directory };
         hint.SetResourceReference(ForegroundProperty, "Brush.TextSecondary");
@@ -131,7 +141,7 @@ public partial class MainWindow
             // 保留已展开的兄弟目录，只插入新行。
             foreach (var old in parent.Items.OfType<TreeViewItem>().Where(i => i.Tag == null || Equals(i.ToolTip, path)).ToArray())
                 parent.Items.Remove(old);
-            var created = new Entry(path, kind == "文件夹");
+            var created = new Entry(path, kind == EntryKind.Folder);
             int index = parent.Items.OfType<TreeViewItem>().Count(i => i.Tag is Entry other &&
                 (other.IsFolder != created.IsFolder ? other.IsFolder :
                  StringComparer.CurrentCultureIgnoreCase.Compare(Path.GetFileName(other.Path), Path.GetFileName(path)) < 0));
@@ -154,34 +164,18 @@ public partial class MainWindow
         }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
-    private string CreateEntry(string directory, string name, string kind)
+    private string CreateEntry(string directory, string name, EntryKind kind)
     {
         string path = AvailablePath(directory, name, kind);
-        if (kind == "文件夹") Directory.CreateDirectory(path);
-        else if (kind == "画布") CanvasFile.Write(path, [], [], 0, 0, 1, overwrite: false);
+        if (kind == EntryKind.Folder) Directory.CreateDirectory(path);
+        else if (kind == EntryKind.Canvas) CanvasFile.Write(path, [], [], 0, 0, 1, overwrite: false);
         else File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None).Dispose();
         return path;
     }
 
-    private string AvailablePath(string directory, string name, string kind)
+    private string AvailablePath(string directory, string name, EntryKind kind)
     {
-        if (string.IsNullOrWhiteSpace(name) || name != name.Trim() || name.EndsWith('.') ||
-            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            throw new ArgumentException("请输入单个名称，首尾不能有空格，末尾不能有点。");
-        string stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
-        if (stem is "CON" or "NUL" or "PRN" or "AUX" or "CONIN$" or "CONOUT$" ||
-            (stem.Length == 4 && stem[..3] is "COM" or "LPT" && "123456789¹²³".Contains(stem[3])))
-            throw new ArgumentException("请避开系统保留名。");
-        if (kind != "文件夹")
-        {
-            string ext = Path.GetExtension(name).ToLowerInvariant();
-            if (ext.Length == 0) name += kind == "画布" ? CanvasFile.Extension : ".md";
-            else if (kind == "画布" ? ext != CanvasFile.Extension : ext is not (".md" or ".txt" or ".log"))
-                throw new ArgumentException(kind == "画布" ? "请使用 .ccanvas" : "请使用 .md、.txt 或 .log");
-            if (string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(name)))
-                throw new ArgumentException("请填写文件名。");
-        }
-        string path = Path.Combine(directory, name);
+        string path = Path.Combine(directory, WorkspaceNames.CompleteName(name, kind));
         if (_folder == null || !Directory.Exists(directory)) throw new IOException("目录已变化，请刷新。");
         for (var dir = new DirectoryInfo(directory); !string.Equals(dir.FullName, Path.TrimEndingDirectorySeparator(_folder),
             StringComparison.OrdinalIgnoreCase); dir = dir.Parent!)

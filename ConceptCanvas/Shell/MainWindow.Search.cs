@@ -11,18 +11,31 @@ namespace ConceptCanvas.Shell;
 public partial class MainWindow
 {
     internal record Hit(string Path, string Location, string Preview, string Query,
-        Guid? Node = null, Guid? To = null, int Line = 0, string? Label = null,
-        ElementType FromType = ElementType.Concept, ElementType ToType = ElementType.Concept);
+        Guid? Node = null, int Line = 0, EdgeSearchTarget? Relation = null);
     private record Note(Guid Id, string Name, string Body);
-    private record Link(ElementKey From, ElementKey To, string Label, string Caption);
+    private record Link(EdgeSearchTarget Target, string Caption);
     private record Source(string? Text, Note[] Nodes, Link[] Links);
     private CancellationTokenSource? _search;
     private const int ResultLimit = 200;
 
-    private static Source Capture(IEnumerable<CanvasBlockItem> nodes, IEnumerable<CanvasEdge> edges) =>
-        new(null, nodes.Select(n => new Note(n.Id, n.Name, n.Body)).ToArray(),
-            edges.Select(e => new Link(e.From.Key, e.To.Key, e.Label,
-                $"{e.From.Caption} → {e.To.Caption}")).ToArray());
+    private static Source Capture(IEnumerable<CanvasBlockItem> nodes, IReadOnlyList<CanvasEdge> edges, bool live)
+    {
+        var links = new Link[edges.Count];
+        var groups = edges.Select((edge, index) => (edge, index))
+            .GroupBy(item => (From: item.edge.From.Key, To: item.edge.To.Key, item.edge.Label));
+        foreach (var group in groups)
+        {
+            int count = group.Count();
+            int number = 0;
+            foreach (var (edge, index) in group)
+            {
+                var target = new EdgeSearchTarget(group.Key.From, group.Key.To, group.Key.Label,
+                    ++number, count, live ? new(edge) : null, live ? null : edge.Origin);
+                links[index] = new(target, $"{edge.From.Caption} → {edge.To.Caption}");
+            }
+        }
+        return new(null, nodes.Select(n => new Note(n.Id, n.Name, n.Body)).ToArray(), links);
+    }
 
     // 仅在界面线程读取正在编辑的内容。后台检索不访问控件，也不写入草稿。
     private Dictionary<string, Source> OpenSources(string root)
@@ -36,7 +49,7 @@ public partial class MainWindow
             string relative = Path.GetRelativePath(root, state.Path);
             if (Path.IsPathRooted(relative) || relative.StartsWith(@"..\", StringComparison.Ordinal)) continue;
             if (page is TextPageController text) sources[state.Path] = new Source(text.Content, [], []);
-            if (page is CanvasPageController canvas) sources[state.Path] = Capture(canvas.Nodes, canvas.Edges);
+            if (page is CanvasPageController canvas) sources[state.Path] = Capture(canvas.Nodes, canvas.Edges, live: true);
         }
         return sources;
     }
@@ -60,7 +73,7 @@ public partial class MainWindow
         {
             token.ThrowIfCancellationRequested();
             Entry[] entries;
-            try { entries = ListEntries(folder); }
+            try { entries = ListEntries(folder, token); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 skipped++;
@@ -82,8 +95,8 @@ public partial class MainWindow
                     {
                         if (source == null)
                         {
-                            var saved = CanvasFile.Read(path);
-                            source = Capture(saved.Nodes, saved.Edges);
+                            var saved = CanvasFile.ReadVersioned(path).Data;
+                            source = Capture(saved.Nodes, saved.Edges, live: false);
                         }
                         foreach (var node in source.Nodes)
                         {
@@ -98,10 +111,13 @@ public partial class MainWindow
                         foreach (var link in source.Links)
                         {
                             token.ThrowIfCancellationRequested();
-                            if (link.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
-                                hits.Add(new(path, "关系 · " + relative, link.Label + "  " + link.Caption,
-                                    query, link.From.Id, link.To.Id, Label: link.Label,
-                                    FromType: link.From.Type, ToType: link.To.Type));
+                            var target = link.Target;
+                            if (target.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
+                            {
+                                string kind = target.Count > 1 ? $"关系 {target.Number}/{target.Count}" : "关系";
+                                hits.Add(new(path, kind + " · " + relative, target.Label + "  " + link.Caption,
+                                    query, target.From.Id, Relation: target));
+                            }
                             if (hits.Count >= ResultLimit) return (hits, skipped);
                         }
                     }
@@ -156,6 +172,7 @@ public partial class MainWindow
 
     internal async Task SearchAsync()
     {
+        if (_folderReads == null) return;
         ResetResults();
         string term = Query.Text.Trim();
         if (_folder == null || term.Length == 0) return;
@@ -168,7 +185,7 @@ public partial class MainWindow
         {
             string root = _folder;
             var sources = OpenSources(root);
-            var (hits, skipped) = await Task.Run(() => Scan(root, term, sources, request.Token));
+            var (hits, skipped) = await Task.Run(() => Scan(root, term, sources, request.Token), request.Token);
             if (request.IsCancellationRequested) return;
             Matches.ItemsSource = hits.Take(ResultLimit).ToArray();
             SearchStatus.Text = (hits.Count >= ResultLimit ? $"仅显示前 {ResultLimit} 条" :
@@ -216,6 +233,8 @@ public partial class MainWindow
 
     internal async Task JumpAsync(Hit hit)
     {
+        if (_folderReads == null) return;
+        var tree = _folderReads;
         try
         {
             if (CurrentPageHost.Content is CanvasPageView active && active.RelationPanel.IsVisible)
@@ -225,7 +244,7 @@ public partial class MainWindow
             }
             await _viewModel.OpenLocalFileAsync(hit.Path);
             await Dispatcher.InvokeAsync(() => {}, DispatcherPriority.Loaded);
-            if (!Matches.Items.Contains(hit)) return;
+            if (_folderReads != tree || !Matches.Items.Contains(hit)) return;
             Matches.SelectedItem = hit;
             var detached = _textWindows.Values.FirstOrDefault(window =>
                 string.Equals(window.Controller.FilePath, hit.Path, StringComparison.OrdinalIgnoreCase));
@@ -236,7 +255,7 @@ public partial class MainWindow
             if (target is FrameworkElement element) element.UpdateLayout();
             if (hit.Node is Guid id && target is CanvasPageView canvas)
             {
-                if (canvas.Locate(id, hit.To, hit.Label, hit.Query, hit.FromType, hit.ToType)) return;
+                if (canvas.Locate(id, hit.Query, hit.Relation)) return;
             }
             else if (hit.Line > 0 && target is TextPageView view)
             {
@@ -266,6 +285,6 @@ public partial class MainWindow
             else return;
             SearchStatus.Text = "内容已变化，请重新搜索";
         }
-        catch (Exception ex) { SearchStatus.Text = "打开失败，" + ex.Message; }
+        catch (Exception ex) { if (_folderReads == tree) SearchStatus.Text = "打开失败，" + ex.Message; }
     }
 }

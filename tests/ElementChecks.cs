@@ -81,7 +81,7 @@ internal static class ElementChecks
         window.Query.Text = "物件清单";
         wait(window.SearchAsync());
         var hit = window.Matches.Items.Cast<MainWindow.Hit>().Single();
-        Check(hit.FromType == ElementType.Image && hit.ToType == ElementType.Table, "关系搜索丢失端点类型");
+        Check(hit.Relation is { From.Type: ElementType.Image, To.Type: ElementType.Table }, "关系搜索丢失端点类型");
         wait(window.JumpAsync(hit));
         var view = (CanvasPageView)vm.CurrentPage!;
         var model = (CanvasPageController)view.DataContext;
@@ -192,6 +192,10 @@ public partial class CanvasPageView
         Check(camera != Camera.Matrix && body.IsKeyboardFocused && _selected == card, "中键平移干扰正文编辑");
         Escape(body);
         Check(body.IsKeyboardFocused && Camera.Matrix == camera, "取消中键平移丢失正文焦点");
+        BeginPan(MouseButton.Middle, start);
+        CompleteDrag(start + new Vector(24, 12));
+        Check(Camera.Matrix != camera && body.IsKeyboardFocused, "中键快速平移未采用松开位置");
+        ApplyCamera(camera);
         var original = node.Body;
         body.AppendText("续写");
         Viewport.Focus();
@@ -254,6 +258,10 @@ public partial class CanvasPageView
         Check(!initial.Matches(Geometry.Read(image.Model)), "图片尺寸未改变");
         Escape(Viewport);
         Check(initial.Matches(Geometry.Read(image.Model)) && image.Width == initial.Width, "图片尺寸没有还原");
+        BeginResize(image, start);
+        CompleteDrag(start + new Vector(45, 40));
+        Check(image.Model.Width != initial.Width && !GestureActive, "图片快速缩放未提交");
+        Check(NavigateHistory(false) && initial.Matches(Geometry.Read(image.Model)), "快速缩放未一步撤销");
         var grid = World.Children.OfType<TableElementView>().Single();
         SelectElement(grid);
         var size = Geometry.Read(grid.Model);
@@ -263,6 +271,19 @@ public partial class CanvasPageView
         Check(!size.Matches(Geometry.Read(grid.Model)), "表格尺寸未改变");
         Escape(Viewport);
         Check(size.Matches(Geometry.Read(grid.Model)) && Page.SaveStatus == "已保存", "表格尺寸或坐标未恢复");
+        StartDrag(MouseButton.Left, start);
+        BeginCorner(grid, true, true, start);
+        CompleteDrag(start - new Vector(22, 20));
+        Check(!size.Matches(Geometry.Read(grid.Model)) && !GestureActive, "表格快速缩放未提交");
+        Check(NavigateHistory(false) && size.Matches(Geometry.Read(grid.Model)), "快速缩放未恢复表格");
+        SelectElement(grid);
+        StartDrag(MouseButton.Left, start);
+        DragTo(start + new Vector(24, 0));
+        CompleteDrag(start + new Vector(48, 0));
+        Check(Math.Abs(grid.Model.X - size.X - 48 / Camera.Matrix.M11) < 0.001, "表格移动遗漏最后一段位移");
+        Check(NavigateHistory(false) && size.Matches(Geometry.Read(grid.Model)) && Page.SaveStatus == "已保存",
+            "快速移动表格未一步恢复保存点");
+        Console.WriteLine("PASS  松开位置补齐中键平移、图片与表格缩放、表格移动和单步撤销");
         SelectElement(null);
         Details.ClearConcept();
         Console.WriteLine("PASS  中键平移保留正文焦点、正文撤销、图片和表格缩放回滚");
@@ -523,11 +544,33 @@ public partial class CanvasPageView
             grid.Model.Cells[1][1] == "新地点", "离开单元格未提交一次修改");
         var original = body.Text;
         body.AppendText("正文");
+        void CheckDuringPan(RoutedCommand command, bool redo)
+        {
+            Check(command.CanExecute(null, body), "平移前正文命令不可用");
+            var state = (body.Text, Page.UndoCount, Page.RedoCount);
+            BeginPan(MouseButton.Middle, ViewCenter);
+            Check(GestureActive && body.IsKeyboardFocused, "平移时未保留正文焦点");
+            Check(!command.CanExecute(null, body) && !NavigateHistory(redo, node.Node),
+                "平移期间正文命令的可用状态或执行结果错误");
+            Check(CancelActiveGesture() && command.CanExecute(null, body) &&
+                state == (body.Text, Page.UndoCount, Page.RedoCount), "取消平移改变了正文历史");
+        }
+        CheckDuringPan(ApplicationCommands.Undo, false);
         ApplicationCommands.Undo.Execute(null, body);
+        CheckDuringPan(ApplicationCommands.Redo, true);
+        Console.WriteLine("PASS  中键平移期间禁用正文撤销与重做，取消后恢复");
         Check(body.Text == original && Page.UndoCount == 1 && body.IsKeyboardFocused, "表格阻断了正文撤销");
         Viewport.Focus();
-        Check(NavigateHistory(false) && grid.Model.Cells[1][1] == cell && Page.SaveStatus == "已保存",
-            "画布未整步恢复单元格");
+        string? observedStatus = null;
+        void ObserveHistory() => observedStatus = Page.SaveStatus;
+        Page.HistoryChanged += ObserveHistory;
+        try
+        {
+            Check(NavigateHistory(false) && grid.Model.Cells[1][1] == cell && Page.SaveStatus == "已保存",
+                "画布未整步恢复单元格");
+            Check(observedStatus == Page.SaveStatus, "历史通知读取到过时的保存状态");
+        }
+        finally { Page.HistoryChanged -= ObserveHistory; }
         Console.WriteLine("PASS  单元格本地撤销、失焦一次提交、跨区域正文撤销与单元格还原");
         SelectElement(node);
         double x = node.Node.X;

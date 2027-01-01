@@ -1,4 +1,5 @@
 using ConceptCanvas.Tabs;
+using ConceptCanvas.Dialogs;
 using ConceptCanvas.TextEditor;
 using System.ComponentModel;
 using System.Windows;
@@ -92,7 +93,7 @@ public partial class TextPageWindow : Window
 
     private void Save()
     {
-        try { Controller.Save(); }
+        try { DocumentConflictWindow.TrySave(this, Controller); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败"); }
     }
 

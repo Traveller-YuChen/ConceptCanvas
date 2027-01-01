@@ -1,6 +1,8 @@
 using ConceptCanvas.CanvasEditor;
 using ConceptCanvas.TextEditor;
+using ConceptCanvas.ResourceManagement;
 using Microsoft.Win32;
+using ConceptCanvas.Workspace;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,8 +23,8 @@ public partial class MainWindow
             await StartCreationAsync(Kind(item.IsFolder, item.Path), _menuTarget, item);
     }
 
-    private static string Kind(bool folder, string path) => folder ? "文件夹" :
-        Same(Path.GetExtension(path), CanvasFile.Extension) ? "画布" : "文本";
+    private static EntryKind Kind(bool folder, string path) => folder ? EntryKind.Folder :
+        WorkspaceNames.FileKind(Path.GetExtension(path)) ?? throw new ArgumentException("不支持的文件类型。");
 
     private async void ManageItem(object sender, RoutedEventArgs e)
     {
@@ -120,6 +122,17 @@ public partial class MainWindow
         foreach (var update in updates) update();
         ResetResults();
         Query.Clear();
+        if (!folder && !source.EndsWith(CanvasFile.Extension, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            ResourceManager.Shared.Store.RelocateCanvases(source, destination, folder);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"文件或目录已移动到 {destination}。\n图片引用可能仍显示旧路径。" +
+                $"请在索引恢复可用后重新打开受影响的画布。\n\n{ex.Message}",
+                "资源索引未同步", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     internal static void CopyEntry(string source, string destination, bool folder)
@@ -143,7 +156,7 @@ public partial class MainWindow
 
     private static void CopyFile(string source, string destination)
     {
-        if (Same(Path.GetExtension(source), CanvasFile.Extension))
+        if (WorkspaceNames.FileKind(Path.GetExtension(source)) == EntryKind.Canvas)
             CanvasFile.Copy(source, destination);
         else File.Copy(source, destination);
     }

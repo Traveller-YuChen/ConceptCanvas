@@ -183,7 +183,7 @@ public partial class MainWindow
             // 退出时确认的可能是后台标签，必须按 PageId 保存。
             if (!_viewModel.PageManager.TryGetController(tab.PageId, out var page) ||
                 page is not TextPageController text) return false;
-            dialog.SaveText = text.Save;
+            dialog.SaveText = () => DocumentConflictWindow.TrySave(dialog, text);
         }
         return dialog.ShowDialog() == true &&
             (!dialog.SaveRequested || tab.Definition.Type == PageType.text || SaveCanvas(tab));
@@ -205,6 +205,8 @@ public partial class MainWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        RetireFolderTree(closing: true);
+        HideHistory();
         foreach (var window in _textWindows.Values.ToArray()) window.CloseAfterConfirmation();
         base.OnClosed(e);
     }

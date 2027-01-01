@@ -294,6 +294,7 @@ public partial class CanvasPageView
         double shift = 24 / Camera.Matrix.M11;
         var failures = new List<string>();
         Importing = true;
+        CommandManager.InvalidateRequerySuggested();
         try
         {
             for (int i = 0; i < paths.Length; i++)
@@ -315,6 +316,7 @@ public partial class CanvasPageView
         finally
         {
             Importing = false;
+            CommandManager.InvalidateRequerySuggested();
             ImageNotice.Visibility = failures.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             ImageStatus.Text = failures.Count == 0 ? "" : $"未导入 {failures.Count} 张 · {failures[0]}";
             ImageStatus.ToolTip = string.Join("\n", failures);

@@ -15,8 +15,8 @@ namespace ConceptCanvas.TextEditor
 
         private string _hiddenWorkPath = string.Empty;
         private string _targetPath = string.Empty;
-        private bool _isOpenedFromExisting;
-        internal bool HasBackingFile => _isOpenedFromExisting;
+        private DocumentVersion? _diskVersion;
+        internal bool HasBackingFile => _diskVersion != null;
 
         public TextPageController(Guid pageId, PageState state, object view, TextPageDataSource dataSource, PageOpenOptions? options)
             : base(pageId, state, view, "TextPage")
@@ -61,27 +61,29 @@ namespace ConceptCanvas.TextEditor
         {
             WorkplaceLayout.EnsureCreated();
 
+            string loaded;
             if (!string.IsNullOrWhiteSpace(_options?.SourceFilePath))
             {
                 InitializeFromExistingFile(_options.SourceFilePath!);
+                (loaded, _diskVersion) = _dataSource.ReadWorkingCopy(_hiddenWorkPath);
             }
             else
             {
                 InitializeAsNewDraft();
+                loaded = await _dataSource.LoadTextAsync(_hiddenWorkPath);
             }
 
-            var loaded = await _dataSource.LoadTextAsync(_hiddenWorkPath);
             // Keep editor and storage offsets identical. Convert to LF only on disk.
             var initial = TextNormalization.NormalizeLineEndings(loaded).Replace("\n", "\r\n");
             _text = new PieceTableDocument(initial);
             Lines = new TextLineBuffer(initial);
             NotifyPropertyChanged(nameof(Content));
 
-            Status = _isOpenedFromExisting
+            Status = HasBackingFile
                 ? "已打开"
                 : "新建草稿";
 
-            State.IsSaved = _isOpenedFromExisting;
+            State.IsSaved = HasBackingFile;
             State.Path = _targetPath;
             State.LastModifiedTime = null;
         }
@@ -99,7 +101,23 @@ namespace ConceptCanvas.TextEditor
             Title = Path.GetFileName(path);
         }
 
-        internal void Save()
+        internal void Save() => SaveToTarget(_diskVersion);
+
+        internal void SaveConfirmed(DocumentConflictException conflict)
+        {
+            if (!HasBackingFile || !string.Equals(conflict.Target, _targetPath, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("文件路径已变化，请重新保存。");
+            SaveToTarget(conflict.Current);
+        }
+
+        internal void SaveCopy(string path)
+        {
+            if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(_targetPath), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("副本不能使用原文件路径。");
+            _dataSource.SaveDocument(path, TextNormalization.NormalizeLineEndings(Content), null);
+        }
+
+        private void SaveToTarget(DocumentVersion? expected)
         {
             if (string.IsNullOrWhiteSpace(_hiddenWorkPath) || string.IsNullOrWhiteSpace(_targetPath))
             {
@@ -121,8 +139,8 @@ namespace ConceptCanvas.TextEditor
                 draftRelocated = true;
             }
 
-            _dataSource.SaveText(_targetPath, snapshot, overwrite: _isOpenedFromExisting);
-            _isOpenedFromExisting = true;
+            if (!HasBackingFile) Directory.CreateDirectory(Path.GetDirectoryName(_targetPath)!);
+            _diskVersion = _dataSource.SaveDocument(_targetPath, snapshot, expected);
 
             Title = Path.GetFileName(_targetPath);
             Status = draftRelocated
@@ -177,7 +195,6 @@ namespace ConceptCanvas.TextEditor
 
             _targetPath = finalPath;
             _hiddenWorkPath = draftPath;
-            _isOpenedFromExisting = false;
             Title = Path.GetFileName(finalPath);
             FilePath = finalPath;
         }
@@ -194,7 +211,6 @@ namespace ConceptCanvas.TextEditor
 
             _targetPath = fullSource;
             _hiddenWorkPath = draftPath;
-            _isOpenedFromExisting = true;
             Title = sourceName;
             FilePath = fullSource;
         }

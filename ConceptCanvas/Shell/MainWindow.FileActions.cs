@@ -1,6 +1,7 @@
 using ConceptCanvas.CanvasEditor;
 using ConceptCanvas.Dialogs;
 using ConceptCanvas.Tabs;
+using ConceptCanvas.TextEditor;
 using ConceptCanvas.Workspace;
 using System.IO;
 using System.Windows.Input;
@@ -103,12 +104,16 @@ namespace ConceptCanvas.Shell
             {
                 if (_viewModel.TabManager.SelectedItem is { Definition.Type: PageType.canvas } tab)
                     SaveCanvas(tab);
+                else if (_viewModel.TabManager.SelectedItem is { } selected &&
+                    _viewModel.PageManager.TryGetController(selected.PageId, out var controller) &&
+                    controller is TextPageController text)
+                    DocumentConflictWindow.TrySave(this, text);
                 else
                     await _viewModel.SaveCurrentPageAsync();
             }
             catch (Exception ex)
             {
-                ShowOperationError("SaveCurrent", ex);
+                MessageBox.Show(this, ex.Message, "保存失败", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -140,7 +145,7 @@ namespace ConceptCanvas.Shell
                     {
                         Title = "保存画布", Filter = "概念画布 (*.ccanvas)|*.ccanvas",
                         InitialDirectory = _folder ?? string.Empty,
-                        DefaultExt = CanvasFile.Extension, AddExtension = true, OverwritePrompt = true,
+                        DefaultExt = CanvasFile.Extension, AddExtension = true, OverwritePrompt = false,
                         FileName = name.EndsWith(CanvasFile.Extension, StringComparison.OrdinalIgnoreCase)
                             ? name : name + CanvasFile.Extension
                     };
@@ -151,7 +156,15 @@ namespace ConceptCanvas.Shell
                 }
                 if (_viewModel.FindCanvas(path) is { } other && other != tab)
                     throw new IOException("此文件已在另一个标签中打开，请选择其他文件名。");
-                page.SaveTo(path);
+                string? SaveCopy(string destination)
+                {
+                    if (_viewModel.FindCanvas(destination) != null ||
+                        string.Equals(destination, path, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("请为副本选择其他文件名。");
+                    return page.SaveCopy(destination);
+                }
+                if (!DocumentConflictWindow.TrySave(this, () => page.SaveTo(path),
+                    conflict => page.SaveConfirmed(path, conflict), SaveCopy)) return false;
                 if (page.IndexWarning != null)
                     MessageBox.Show(this, "画布已保存。重新打开时将重试。\n" + page.IndexWarning, "资源索引");
                 HighlightFile();

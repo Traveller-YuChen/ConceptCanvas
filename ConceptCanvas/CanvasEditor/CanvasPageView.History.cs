@@ -34,10 +34,6 @@ public partial class CanvasPageView
         }
     }
 
-    private (CanvasElementView Card, Geometry Before)? _gesture;
-    private Matrix _panStart;
-    private bool _awaitingThreshold;
-
     private void RecordGeometry(CanvasElement item, Geometry before, bool wheel = false)
     {
         var after = Geometry.Read(item);
@@ -59,24 +55,6 @@ public partial class CanvasPageView
             table.ColumnWidths = copy.ColumnWidths;
         }
         Page.Record(() => Restore(before), () => Restore(after), label, [table]);
-    }
-
-    internal bool CancelActiveGesture()
-    {
-        if (_drag == null) return false;
-
-        if (_panning) ApplyCamera(_panStart);
-        else if (_gesture is { } gesture)
-        {
-            gesture.Before.Apply(gesture.Card.Element);
-            SyncCard(gesture.Card);
-            RefreshLinks(gesture.Card);
-            RefreshImages();
-        }
-        _gesture = null;
-        EndDrag();
-        UpdateElementCount();
-        return true;
     }
 
     private static void SyncCard(CanvasElementView card)
@@ -124,10 +102,18 @@ public partial class CanvasPageView
         MessageBox.Show(Window.GetWindow(this), $"撤销「{node.Name}」本次正文编辑中的 {count} 步修改吗？\n可在正文输入框中逐步撤销。",
             "撤销正文编辑", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.OK) == MessageBoxResult.OK;
 
+    private bool CanNavigateHistory(bool redo, CanvasBlockItem? local)
+    {
+        if (DataContext is not CanvasPageController page || GestureActive || Importing ||
+            _editor != null || Table?.Editor != null || RelationPanel.IsVisible) return false;
+        if (local != null) return page.CanEditBody(local, redo);
+        return (redo ? page.RedoCount : page.UndoCount) > 0;
+    }
+
     internal bool NavigateHistory(bool redo, CanvasBlockItem? local = null,
         Func<CanvasBlockItem, int, bool>? confirm = null)
     {
-        if (_drag != null || Importing || _editor != null || Table?.Editor != null || RelationPanel.IsVisible) return false;
+        if (!CanNavigateHistory(redo, local)) return false;
         var body = Page.HistoryNode(redo);
         var targets = local == null ? Page.HistoryTargets(redo).ToHashSet() : null;
         var oldBounds = targets == null ? null : World.Children.OfType<CanvasElementView>()

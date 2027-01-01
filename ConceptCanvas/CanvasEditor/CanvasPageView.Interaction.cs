@@ -9,8 +9,6 @@ public partial class CanvasPageView
     private Shell.MainWindow? _owner;
     private bool _detailsFocused;
 
-    internal bool GestureActive => _drag != null;
-
     internal void PrepareSave()
     {
         if (GestureActive) throw new InvalidOperationException("请先结束或取消画布拖动。");

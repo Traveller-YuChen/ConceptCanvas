@@ -5,21 +5,36 @@ using System.Windows;
 using System.Windows.Threading;
 using ConceptCanvas.CanvasEditor;
 using ConceptCanvas.Dialogs;
+using ConceptCanvas.ResourceManagement;
 using ConceptCanvas.Shell;
 using ConceptCanvas.Workspace;
 
 internal static class CanvasChecks
 {
+    private enum Suite { Resources, Elements, Workspace }
+
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
+        if (args.Length != 1 || !Enum.TryParse<Suite>(args[0], out var suite) || !Enum.IsDefined(suite))
+        {
+            Console.Error.WriteLine("Expected Resources, Elements or Workspace");
+            return 3;
+        }
         using var timeout = new System.Threading.Timer(_ => {
-            Console.Error.WriteLine("FAIL: timeout");
+            Console.Error.WriteLine($"FAIL: {suite} timeout (90s)");
             Environment.Exit(2);
         }, null, TimeSpan.FromSeconds(90), Timeout.InfiniteTimeSpan);
         try
         {
             Environment.SetEnvironmentVariable("CONCEPTCANVAS_RESOURCES", Path.GetFullPath("测试资源库"));
+            if (suite == Suite.Workspace)
+            {
+                CheckWorkspaceNames();
+                CheckDocumentWrites();
+                CheckTextConflicts();
+                CheckCanvasConflicts();
+            }
             var app = new ConceptCanvas.App { InstanceName = @"Local\ConceptCanvas.Test." + Guid.NewGuid() };
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -28,6 +43,7 @@ internal static class CanvasChecks
             app.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
             var window = (MainWindow)app.MainWindow;
             window.UpdateLayout();
+            if (suite == Suite.Workspace) CheckPanelStyles(window);
             bool another = ConceptCanvas.App.EnterSession(app.InstanceName, out var duplicate);
             duplicate?.Dispose();
 #if DEBUG
@@ -42,10 +58,25 @@ internal static class CanvasChecks
             window.Dispatcher.Invoke(() => {}, DispatcherPriority.ApplicationIdle);
             var page = (CanvasPageController)((CanvasPageView)vm.CurrentPage!).DataContext;
             string path = Path.GetFullPath("雾港.ccanvas");
-            CheckStorage(page, path);
-            CheckCancel(app, window, vm, page, path);
+            if (suite == Suite.Workspace)
+            {
+                CheckStorage(page, path);
+                CheckCancel(app, window, vm, page, path);
+            }
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-            CheckFolders(window, vm, page, path);
+            void Wait(Task task)
+            {
+                while (!task.IsCompleted) { Tick(window); Thread.Sleep(1); }
+                task.GetAwaiter().GetResult();
+                Tick(window);
+                window.UpdateLayout();
+            }
+            switch (suite)
+            {
+                case Suite.Resources: ResourceChecks.Run(window, vm, Wait); break;
+                case Suite.Elements: ElementChecks.Run(window, vm, Wait); break;
+                case Suite.Workspace: CheckFolders(window, vm, page, path, Wait); break;
+            }
             return 0;
         }
         catch (Exception error)
@@ -55,9 +86,293 @@ internal static class CanvasChecks
         }
     }
 
+    static void CheckWorkspaceNames()
+    {
+        foreach (var (input, kind, expected) in new[]
+        {
+            ("正文", EntryKind.Text, "正文.md"), ("场景", EntryKind.Canvas, "场景.ccanvas"),
+            ("第1章.修订.MD", EntryKind.Text, "第1章.修订.MD"), ("日志.LoG", EntryKind.Text, "日志.LoG"),
+            ("笔记.TXT", EntryKind.Text, "笔记.TXT"), ("关系.CCanvas", EntryKind.Canvas, "关系.CCanvas"),
+            ("附件.zip", EntryKind.Folder, "附件.zip")
+        })
+        {
+            string name = WorkspaceNames.CompleteName(input, kind);
+            Require(name == expected, "名称补全错误 " + input);
+            if (kind != EntryKind.Folder)
+                Require(WorkspaceNames.FileKind(Path.GetExtension(name)) == kind, "新建后目录类型不一致 " + input);
+        }
+        foreach (string name in new[] { "CON.txt", "LPT¹.md", "末尾.", " 前缀", "a/b", ".md", "图.ccanvas", "图.png" })
+        {
+            try { WorkspaceNames.CompleteName(name, EntryKind.Text); }
+            catch (ArgumentException) { continue; }
+            throw new Exception("错误接受文件名 " + name);
+        }
+        Require(WorkspaceNames.FileKind(".png") == null, "目录包含不支持的文件");
+        Console.WriteLine("PASS  项目目录命名、扩展名识别与非法输入");
+    }
+
+    static void CheckDocumentWrites()
+    {
+        var folder = Directory.CreateDirectory("文档保存测试");
+        string path = Path.Combine(folder.FullName, "正文.md");
+        var text = new ConceptCanvas.TextEditor.TextPageDataSource();
+        text.SaveText(path, "原文", overwrite: false);
+        void CheckOriginal()
+        {
+            Require(File.ReadAllText(path) == "原文" && text.LoadTextAsync(path).Result == "原文",
+                "失败的保存改变了原件或缓存");
+            Require(folder.GetFileSystemInfos().Length == 1, "保存失败后残留临时文件");
+        }
+        try
+        {
+            DocumentFileWriter.Write(path, DocumentFileWriter.CommitMode.MoveOverwrite, stream =>
+            {
+                stream.WriteByte(1);
+                throw new InvalidDataException("模拟中断");
+            });
+            throw new Exception("写入中断未向上传递");
+        }
+        catch (InvalidDataException ex) when (ex.Message == "模拟中断") { }
+        CheckOriginal();
+        try { text.SaveText(path, "新建", overwrite: false); throw new Exception("新建覆盖了原件"); }
+        catch (IOException) { }
+        CheckOriginal();
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try { text.SaveText(path, "只读"); throw new Exception("覆盖了只读原件"); }
+        catch (UnauthorizedAccessException) { }
+        finally { File.SetAttributes(path, FileAttributes.Normal); }
+        CheckOriginal();
+        text.SaveText(path, "修改后");
+        Require(File.ReadAllText(path) == "修改后" && text.LoadTextAsync(path).Result == "修改后",
+            "重试后文件或缓存未更新");
+        Console.WriteLine("PASS  文档写入中断、同名保护、只读保护与重试");
+    }
+
+    static void CheckTextConflicts()
+    {
+        var folder = Directory.CreateDirectory("文本冲突测试").FullName;
+        string path = Path.Combine(folder, "正文.md");
+        string copy = Path.Combine(folder, "副本.md");
+        File.WriteAllText(path, "甲乙", new System.Text.UTF8Encoding(true));
+        var state = new PageState();
+        var page = new ConceptCanvas.TextEditor.TextPageController(Guid.NewGuid(), state, new object(),
+            new ConceptCanvas.TextEditor.TextPageDataSource(), new PageOpenOptions { SourceFilePath = path });
+        page.InitializeAsync().GetAwaiter().GetResult();
+        page.ReplaceText(2, 0, "甲乙丙", 1);
+
+        var stamp = File.GetLastWriteTimeUtc(path);
+        File.WriteAllText(path, "外部", new System.Text.UTF8Encoding(true));
+        File.SetLastWriteTimeUtc(path, stamp);
+        var first = Conflict(page.Save);
+        Require(!first.Current.Missing && !state.IsSaved && page.Content == "甲乙丙" &&
+            File.ReadAllText(path) == "外部", "等长改写保护失败");
+        page.SaveCopy(copy);
+        RejectCopy(() => page.SaveCopy(copy));
+        Require(File.ReadAllText(copy) == page.Content && !state.IsSaved && page.FilePath == path,
+            "另存副本改变原标签");
+        File.WriteAllText(path, "再改");
+        var latest = Conflict(() => page.SaveConfirmed(first));
+        Require(File.ReadAllText(path) == "再改", "旧确认覆盖了新版本");
+        page.SaveConfirmed(latest);
+        Require(state.IsSaved && File.ReadAllText(path) == "甲乙丙", "确认覆盖失败");
+        page.Save();
+        string moved = Path.Combine(folder, "迁移.md");
+        File.Move(path, moved);
+        page.Relocate(moved);
+        page.Save();
+        page.ReplaceText(3, 0, "甲乙丙丁", 1);
+        File.Delete(moved);
+        var missing = Conflict(page.Save);
+        Require(missing.Current.Missing && !File.Exists(moved) && !state.IsSaved, "原件缺失时自动重建");
+        RejectCopy(() => page.SaveCopy(moved));
+        File.WriteAllText(moved, "重新出现");
+        Conflict(() => page.SaveConfirmed(missing));
+        Require(File.ReadAllText(moved) == "重新出现", "重建覆盖了新出现的文件");
+        File.Delete(moved);
+        page.SaveConfirmed(Conflict(page.Save));
+        page.Save();
+        Require(state.IsSaved && File.ReadAllText(moved) == "甲乙丙丁" &&
+            !File.Exists(path) && Directory.GetFiles(folder).Length == 2, "重建、后续保存或临时文件清理失败");
+        var sub = Directory.CreateDirectory(Path.Combine(folder, "子目录")).FullName;
+        var nested = Path.Combine(sub, "迁移.md");
+        File.Move(moved, nested);
+        page.Relocate(nested);
+        Directory.Move(sub, Path.Combine(folder, "已移动"));
+        var lost = Conflict(page.Save);
+        try { page.SaveConfirmed(lost); throw new Exception("误建丢失的目录"); }
+        catch (DirectoryNotFoundException) { }
+        Require(!Directory.Exists(sub), "外部移走的父目录被重建");
+        page.DisposeAsync().GetAwaiter().GetResult();
+
+        var draftState = new PageState();
+        var draft = new ConceptCanvas.TextEditor.TextPageController(Guid.NewGuid(), draftState, new object(),
+            new ConceptCanvas.TextEditor.TextPageDataSource(), new PageOpenOptions { TextPrefix = "新建冲突" });
+        draft.InitializeAsync().GetAwaiter().GetResult();
+        File.WriteAllText(draft.FilePath, "同名文件");
+        RejectCopy(draft.Save);
+        Require(!draft.HasBackingFile && File.ReadAllText(draft.FilePath) == "同名文件", "新草稿覆盖同名目标");
+        File.Delete(draft.FilePath);
+        draft.Save();
+        File.WriteAllText(draft.FilePath, "外部改写");
+        Conflict(draft.Save);
+        draft.DisposeAsync().GetAwaiter().GetResult();
+        Console.WriteLine("PASS  等长外部改写、副本保护、二次变化、确认覆盖、移动与重建");
+    }
+
     static void Require(bool ok, string message)
     {
         if (!ok) throw new InvalidOperationException(message);
+    }
+
+    static DocumentConflictException Conflict(Action save)
+    {
+        try { save(); }
+        catch (DocumentConflictException conflict) { return conflict; }
+        throw new InvalidOperationException("未识别外部版本变化");
+    }
+    static void RejectCopy(Action save)
+    {
+        try { save(); }
+        catch (IOException) { return; }
+        throw new InvalidOperationException("副本覆盖了已占用路径");
+    }
+
+    static void CheckCanvasConflicts()
+    {
+        var folder = Directory.CreateDirectory("画布冲突测试").FullName;
+        string path = Path.Combine(folder, "原图.ccanvas");
+        string copy = Path.Combine(folder, "副本.ccanvas");
+        string moved = Path.Combine(folder, "移动.ccanvas");
+        static CanvasImage ImageItem() => new() { ResourceId = Guid.NewGuid(), Width = 100, Height = 100 };
+        CanvasFile.Write(path, [new CanvasBlockItem { Name = "A" }, ImageItem()], [], 0, 0, 1);
+        var state = new PageState { Path = path, IsSaved = true };
+        var page = new CanvasPageController(Guid.NewGuid(), state, new object());
+        page.InitializeAsync().GetAwaiter().GetResult();
+        var id = page.CanvasId;
+        var node = page.Add(12, 34);
+        page.AddImages([ImageItem()]);
+        page.Connect(page.Nodes.First(), node, "关联");
+        page.CameraState = (5, 6, 2);
+        var history = page.HistoryRows(false).ToArray();
+        var time = File.GetLastWriteTimeUtc(path);
+        var original = File.ReadAllText(path);
+        var external = original.Replace("\"A\"", "\"B\"");
+        Require(external != original, "未生成等长外部版本");
+        File.WriteAllText(path, external);
+        File.SetLastWriteTimeUtc(path, time);
+        var conflict = Conflict(() => page.SaveTo(path));
+        Require(page.SaveCopy(copy) == null, "副本索引失败");
+        var saved = CanvasFile.Read(copy);
+        Require(saved.CanvasId != id && saved.Edges.Single().To.Id == node.Id &&
+            (saved.X, saved.Y, saved.Zoom) == page.CameraState, "副本身份、关系或视角错误");
+        RejectCopy(() => page.SaveCopy(copy));
+        using (var db = new Sqlite(LibraryRoot.Index(ResourceManager.Shared.Root)))
+        {
+            const string refs = "SELECT count(*) FROM Refs WHERE CanvasId=?";
+            Require(db.Run(refs, id.ToString("N")) == "1" && db.Run(refs, saved.CanvasId.ToString("N")) == "2",
+                "副本未独立登记图片引用");
+        }
+        Require(page.CanvasId == id && page.FilePath == path && !state.IsSaved &&
+            history.SequenceEqual(page.HistoryRows(false)) && File.ReadAllText(path) == external,
+            "冲突或副本改变原画布");
+        File.Delete(path);
+        var missing = Conflict(() => page.SaveConfirmed(path, conflict));
+        RejectCopy(() => page.SaveCopy(path));
+        Require(missing.Current.Missing && !File.Exists(path), "确认期间删除后自动重建");
+        File.WriteAllText(path, external);
+        var changed = Conflict(() => page.SaveConfirmed(path, missing));
+        Require(File.ReadAllText(path) == external, "旧确认覆盖重现的文件");
+        page.SaveConfirmed(path, changed);
+        Require(state.IsSaved && !page.HistoryRows(false).Any() && CanvasFile.Read(path).CanvasId == id,
+            "确认覆盖后状态错误");
+        page.AddImages([ImageItem()]);
+        File.Move(path, moved);
+        page.Relocate(moved);
+        ResourceManager.Shared.Store.RelocateCanvases(path, moved, false);
+        using (var db = new Sqlite(LibraryRoot.Index(ResourceManager.Shared.Root)))
+        {
+            Require(db.Run("SELECT Path FROM Canvases WHERE Id=?", id.ToString("N")) == moved &&
+                db.Run("SELECT count(*) FROM Refs WHERE CanvasId=?", id.ToString("N")) == "2" &&
+                !state.IsSaved && page.HistoryRows(false).Any(), "移动时提前提交图片或丢失历史");
+        }
+        page.SaveTo(moved);
+        File.Delete(moved);
+        page.SaveConfirmed(moved, Conflict(() => page.SaveTo(moved)));
+        page.Add(2, 3);
+        var existing = Conflict(() => page.SaveTo(copy));
+        Require(page.FilePath == moved && !state.IsSaved && CanvasFile.Read(copy).CanvasId == saved.CanvasId,
+            "另存为覆盖已有文件或切换了路径");
+        page.SaveConfirmed(copy, existing);
+        Require(page.CanvasId != id && page.FilePath == copy && CanvasFile.Read(moved).CanvasId == id &&
+            CanvasFile.Read(copy).CanvasId == page.CanvasId, "另存为身份错误");
+        page.DisposeAsync().GetAwaiter().GetResult();
+        Console.WriteLine("PASS  画布外部改写、另存副本、再次变化、覆盖、重建、移动与另存为");
+    }
+
+    static void CheckCanvasMoves(string root, Action<string, bool, string, string, string> move)
+    {
+        var store = ResourceManager.Shared.Store;
+        var image = new ImageResource(Guid.NewGuid(), "move-test", ".png", 100, 100, "移动.png", "移动");
+        store.Register(image);
+        string folder = Directory.CreateDirectory(Path.Combine(root, "图_%")).FullName;
+        string sibling = Directory.CreateDirectory(folder + "集").FullName;
+        string nested = Directory.CreateDirectory(Path.Combine(folder, "子目录")).FullName;
+        Guid Register(string path)
+        {
+            var id = Guid.NewGuid();
+            CanvasElement[] items = [new CanvasImage { ResourceId = image.Id, Width = 100, Height = 100 }];
+            CanvasFile.Write(path, items, [], 0, 0, 1, canvasId: id);
+            return store.Index(id, path, items, false);
+        }
+        string first = Path.Combine(root, "旧.ccanvas");
+        string second = Path.Combine(nested, "二.ccanvas");
+        string third = Path.Combine(sibling, "三.ccanvas");
+        var ids = new[] { Register(first), Register(second), Register(third) };
+        void Verify(string one, string two)
+        {
+            var paths = new[] { one, two, third };
+            var lines = store.PlanTrash([image]).Single().References;
+            Require(lines.Length == 3 && paths.All(p => lines.Contains($"画布  ·  {p}  ·  1 个元素")),
+                "删除预览中的引用路径或数量错误");
+            using var db = new Sqlite(LibraryRoot.Index(ResourceManager.Shared.Root));
+            for (int i = 0; i < paths.Length; i++)
+                Require(File.Exists(paths[i]) && db.Run("SELECT Path FROM Canvases WHERE Id=?",
+                    ids[i].ToString("N")) == paths[i], "画布路径与 ID 不对应");
+        }
+        move(first, false, root, "新.ccanvas", "移动");
+        string renamed = Path.Combine(root, "新.ccanvas");
+        Verify(renamed, second);
+        move(renamed, false, folder, "新.ccanvas", "移动");
+        void VerifyFolder(string parent) =>
+            Verify(Path.Combine(parent, "新.ccanvas"), Path.Combine(parent, "子目录", "二.ccanvas"));
+        VerifyFolder(folder);
+        move(folder, true, root, "归档", "移动");
+        string archive = Path.Combine(root, "归档");
+        VerifyFolder(archive);
+        move(archive, true, root, "归档", "删除");
+        string recycled = Path.Combine(root, ".概念画布回收站", "归档");
+        VerifyFolder(recycled);
+        move(recycled, true, root, "归档", "移动");
+        VerifyFolder(archive);
+
+        // 第二条路径更新失败时，第一条也必须回滚。
+        using (var db = new Sqlite(LibraryRoot.Index(ResourceManager.Shared.Root)))
+        {
+            db.Run("""
+                CREATE TRIGGER FailSecondMove BEFORE UPDATE OF Path ON Canvases
+                WHEN EXISTS(SELECT 1 FROM Canvases WHERE instr(Path, '回滚验证') > 0)
+                BEGIN SELECT RAISE(ABORT, '模拟路径失败'); END
+                """);
+            try
+            {
+                store.RelocateCanvases(archive, Path.Combine(root, "回滚验证"), true);
+                throw new InvalidOperationException("未触发第二条路径更新错误");
+            }
+            catch (IOException ex) when (ex.Message.Contains("模拟路径失败")) { }
+            finally { db.Run("DROP TRIGGER FailSecondMove"); }
+        }
+        VerifyFolder(archive);
+        Console.WriteLine("PASS  画布改名、跨目录移动、父目录改名、同前缀目录隔离、回收与恢复、索引回滚");
     }
 
     static void CheckStorage(CanvasPageController page, string path)
@@ -108,6 +423,35 @@ internal static class CanvasChecks
         Console.WriteLine("PASS 3/17  保存失败保留旧文件与未保存标记");
     }
 
+    static void CheckPanelStyles(MainWindow window)
+    {
+        static void CheckList(ListBox list, bool logical)
+        {
+            list.ApplyTemplate();
+            var viewer = (ScrollViewer)System.Windows.Media.VisualTreeHelper.GetChild(list, 0);
+            Require(!viewer.Focusable && viewer.CanContentScroll == logical &&
+                viewer.HorizontalScrollBarVisibility == ScrollBarVisibility.Disabled &&
+                viewer.VerticalScrollBarVisibility == ScrollBarVisibility.Auto, "面板滚动模式错误");
+        }
+        CheckList(window.Guide.Categories, false);
+        CheckList(window.History.UndoRows, true);
+        CheckList(window.History.RedoRows, true);
+        Require(VirtualizingPanel.GetVirtualizationMode(window.History.UndoRows) == VirtualizationMode.Recycling,
+            "历史列表未回收容器");
+        var create = new NewTabWindow();
+        CheckDialog(create, 12);
+        create.Close();
+        Console.WriteLine("PASS  操作分类滚动、历史列表虚拟化和新建窗口样式");
+    }
+
+    static void CheckDialog(Window dialog, double radius)
+    {
+        Require(dialog.WindowStyle == WindowStyle.None && dialog.AllowsTransparency &&
+            dialog.ResizeMode == ResizeMode.NoResize && !dialog.ShowInTaskbar &&
+            dialog.Content is Border surface && surface.CornerRadius == new CornerRadius(radius) &&
+            surface.BorderThickness == new Thickness(1), "对话框外观错误 " + dialog.Title);
+    }
+
     static void CheckCancel(ConceptCanvas.App app, MainWindow window, MainWindowViewModel vm,
         CanvasPageController page, string path)
     {
@@ -118,6 +462,7 @@ internal static class CanvasChecks
         window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => {
             var dialog = app.Windows.OfType<UnsavedChangesWindow>().SingleOrDefault();
             if (dialog == null) return;
+            CheckDialog(dialog, 12);
             prompted = true;
             dialog.Close();
         }));
@@ -127,16 +472,53 @@ internal static class CanvasChecks
             && before.SequenceEqual(File.ReadAllBytes(path)), "取消退出未保留修改");
         Console.WriteLine("PASS 4/17  取消退出保留当前页面与修改，磁盘内容不变");
     }
-    static void CheckFolders(MainWindow w, MainWindowViewModel vm, CanvasPageController page, string path)
+    private static void Tick(MainWindow window) =>
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+    static void CheckRelationSearch(MainWindow w, MainWindowViewModel vm, Action<Task> wait)
     {
-        void Tick() => w.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-        void Wait(Task task)
+        string root = Directory.CreateDirectory("重复关系定位").FullName;
+        string path = Path.Combine(root, "图.ccanvas");
+        var a = new CanvasBlockItem { Name = "甲", X = -200 };
+        var b = new CanvasBlockItem { Name = "乙", X = 200 };
+        CanvasFile.Write(path, [a, b], [new(a, b, "同行"), new(b, a, "同行"), new(a, b, "同行")], 0, 0, 1);
+        wait(w.ReadFolderAsync(root));
+        w.Query.Text = "同行";
+        for (int pass = 0; pass < 2; pass++)
         {
-            while (!task.IsCompleted) { Tick(); Thread.Sleep(1); }
-            task.GetAwaiter().GetResult();
-            Tick();
-            w.UpdateLayout();
+            // 首轮读取磁盘，第二轮使用已打开画布的快照。
+            wait(w.SearchAsync());
+            var hits = w.Matches.Items.Cast<MainWindow.Hit>().ToArray();
+            Require(hits.Length == 3 && hits[0].Location.StartsWith("关系 1/2") &&
+                hits[1].Location.StartsWith("关系 ·") && hits[2].Location.StartsWith("关系 2/2"),
+                "同名关系的顺序、分组或方向错误");
+            foreach (int i in new[] { 2, 1, 0 })
+            {
+                wait(w.JumpAsync(hits[i]));
+                var canvas = (CanvasPageView)vm.CurrentPage!;
+                var model = (CanvasPageController)canvas.DataContext;
+                var selected = canvas.Links.Children.OfType<CanvasEdgeView>().Single(v => Panel.GetZIndex(v) == 1);
+                Require(selected.Edge == model.Edges[i], "重复关系跳转选错对象");
+            }
+            var view = (CanvasPageView)vm.CurrentPage!;
+            var replaced = ((CanvasPageController)view.DataContext).Edges.ToArray();
+            replaced[0] = new CanvasEdge(replaced[0].From, replaced[0].To, replaced[0].Label);
+            Require(hits[0].Relation!.Resolve(replaced) == null, "旧结果匹配了同名新关系");
+            Require(view.TryDeleteSelection(), "未删除首条关系");
+            wait(w.JumpAsync(hits[0]));
+            Require(w.SearchStatus.Text.Contains("重新搜索") &&
+                !view.Links.Children.OfType<CanvasEdgeView>().Any(v => Panel.GetZIndex(v) == 1),
+                "过期结果跳到了剩余关系");
+            Require(view.NavigateHistory(false), "未恢复已删除的关系");
         }
+        w.Query.Clear();
+        wait(vm.Navigation.CloseTabAsync(vm.TabManager.SelectedItem!));
+        Console.WriteLine("PASS  磁盘与打开画布的重复关系、反向关系定位及过期提示");
+    }
+
+    static void CheckFolders(MainWindow w, MainWindowViewModel vm, CanvasPageController page, string path, Action<Task> Wait)
+    {
+        void Tick() => CanvasChecks.Tick(w);
         void Enter(TreeViewItem row)
         {
             row.IsSelected = true;
@@ -145,8 +527,11 @@ internal static class CanvasChecks
             Tick();
         }
 
-        ResourceChecks.Run(w, vm, Wait);
-        ElementChecks.Run(w, vm, Wait);
+        CheckRelationSearch(w, vm, Wait);
+        string moveRoot = Directory.CreateDirectory("画布引用移动").FullName;
+        Wait(w.ReadFolderAsync(moveRoot));
+        CheckCanvasMoves(moveRoot, w.ChangeEntry);
+
         string root = Directory.CreateDirectory("雾港设定集").FullName;
         string a = Directory.CreateDirectory(Path.Combine(root, "人物")).FullName;
         string b = Directory.CreateDirectory(Path.Combine(root, "势力")).FullName;
@@ -324,6 +709,7 @@ internal static class CanvasChecks
         Require(w.RightHost.IsVisible, "自动切换默认值错误");
         var options = new SettingsWindow(w.MainTabStrip) { Owner = w, Opacity = 0 };
         options.Show();
+        CheckDialog(options, 14);
         options.Sections.SelectedIndex = 2;
         Tick();
         Require(options.WorkspaceOptions.IsVisible && options.ExpandOption.IsChecked == true &&
@@ -423,9 +809,9 @@ internal static class CanvasChecks
             body.Text == markdownBody && model.SaveStatus == "已保存", "正文局部撤销未回到保存状态");
         Require(view.NavigateHistory(true, loadedCaptain) && body.Text == previousBody && model.SaveStatus == "未保存", "正文重做失败");
         Click(details.Mode);
-        Require(view.Locate(guild.Id, null, null, "渡口商会") && details.Reader.IsVisible &&
+        Require(view.Locate(guild.Id, "渡口商会") && details.Reader.IsVisible &&
             details.Placeholder.IsVisible && !ReadBody().Contains("三年前"), "空正文残留上一节点内容");
-        Require(view.Locate(captain.Id, null, null, "沈岚"), "节点标题定位失败");
+        Require(view.Locate(captain.Id, "沈岚"), "节点标题定位失败");
         Require(details.Reader.IsVisible && ReadBody().Contains("三年前") && !body.CanUndo, "换节点阅读内容或撤销记录串页");
         view.Viewport.Focus();
         view.Viewport.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(w),
@@ -687,6 +1073,24 @@ internal static class CanvasChecks
         Require(!File.Exists(MainWindow.SessionPath), "取消退出写入会话");
         Console.WriteLine("PASS 15/17  退出提示后台文本，取消保留修改");
 
+        File.WriteAllText(first, "外改");
+        bool conflictCanceled = false;
+        Respond(dialog => {
+            w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                var conflict = Application.Current.Windows.OfType<DocumentConflictWindow>().Single();
+                conflictCanceled = conflict.Owner == dialog && conflict.Target.Text == first;
+                conflict.Close();
+            }));
+            Click(dialog.SaveButton);
+            if (dialog.IsVisible) dialog.Close();
+        });
+        w.MainTabStrip.CloseTab(tab);
+        Tick();
+        Require(conflictCanceled && vm.TabManager.Tabs.Contains(tab) && text.Content == "灯塔旧址" &&
+            File.ReadAllText(first) == "外改", "冲突取消后错误关闭或覆盖后台文件");
+        File.WriteAllText(first, "灯塔");
+
         bool failed = false;
         using (File.Open(first, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -780,6 +1184,10 @@ internal static class CanvasChecks
         again.Close();
         Require(floating.Result!.IsVisible && pinned.IsPinned, "取消退出后独立页丢失");
         Require(again.IsVisible && recorded == File.ReadAllText(MainWindow.SessionPath), "取消退出覆盖原会话");
+        again.Query.Text = "新址.md";
+        Wait(again.SearchAsync());
+        Require(again.Matches.Items.Cast<MainWindow.Hit>().Any(hit => hit.Path == changed),
+            "取消退出后无法继续检索");
         Respond(dialog => Click(dialog.DiscardButton));
         again.Close();
         Require(!floating.Result!.IsVisible && !restored.PageManager.TryGetController(pinned.PageId, out _),
@@ -790,7 +1198,18 @@ internal static class CanvasChecks
         var remaining = (MainWindowViewModel)partial.DataContext;
         Require(partial.SessionNotice.IsVisible && !Paths(remaining).Contains(changed) &&
             !Paths(remaining).Contains(chart) && Paths(remaining).Contains(path), "一个失效文件中断了恢复");
+        partial.Query.Text = "白塔";
+        var closingSearch = partial.SearchAsync();
+        var closingFolder = partial.ReadFolderAsync(root);
         partial.Close();
+        var closedRoot = partial.FolderTitle.ToolTip;
+        Wait(Task.WhenAll(closingSearch, closingFolder));
+        Wait(partial.ReadFolderAsync(Equals(closedRoot, b) ? root : b));
+        partial.Query.Text = "白塔";
+        Wait(partial.SearchAsync());
+        Require(Equals(partial.FolderTitle.ToolTip, closedRoot) && partial.Matches.ItemsSource == null &&
+            partial.ResultsPanel.Visibility == Visibility.Collapsed, "关闭后仍回填目录或检索结果");
+        Console.WriteLine("PASS  取消退出后继续检索，关闭后拒绝目录和检索回填");
         var saved = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(MainWindow.SessionPath))!;
         saved["Folder"] = Path.Combine(root, "不存在的目录");
         var savedTabs = saved["Tabs"]!.AsArray();

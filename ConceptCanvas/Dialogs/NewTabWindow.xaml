@@ -5,16 +5,11 @@
         Title="新建页面"
         Width="554"
         Height="354"
-        WindowStyle="None"
-        ResizeMode="NoResize"
-        AllowsTransparency="True"
-        Background="Transparent"
-        ShowInTaskbar="False"
+        Style="{StaticResource DialogWindow}"
         Topmost="False"
         Focusable="True"
         WindowStartupLocation="Manual">
-    <Border BorderThickness="1" CornerRadius="12" Background="{DynamicResource Brush.TopBarBackground}"
-            BorderBrush="{DynamicResource Brush.TabToggleBorder}" Padding="18,14,18,16" TextElement.Foreground="{DynamicResource Brush.TextPrimary}">
+    <Border Style="{StaticResource DialogSurface}" Padding="18,14,18,16" TextElement.Foreground="{DynamicResource Brush.TextPrimary}">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="4,0,0,14">
                 <Button DockPanel.Dock="Right" Content="✕" Click="CancelCreate" Width="30" Height="30"

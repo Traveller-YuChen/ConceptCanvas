@@ -13,7 +13,7 @@ public partial class CanvasPageView
 
     private void BeginBox(Point position)
     {
-        StartDrag(MouseButton.Left, position);
+        StartDrag(MouseButton.Left, position, trackGeometry: false);
         if (_drag == MouseButton.Left) _boxOrigin = position;
     }
 

@@ -4,21 +4,9 @@
     Foreground="{DynamicResource Brush.TextPrimary}">
     <UserControl.RenderTransform><TranslateTransform/></UserControl.RenderTransform>
     <UserControl.Resources>
-        <Style x:Key="HistoryRows" TargetType="ListBox">
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Style x:Key="HistoryRows" TargetType="ListBox" BasedOn="{StaticResource VerticalPanelList}">
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
             <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBox">
-                        <ScrollViewer Focusable="False" CanContentScroll="True" Template="{StaticResource VerticalScrollTemplate}"
-                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <ItemsPresenter/>
-                        </ScrollViewer>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
             <Setter Property="ItemContainerStyle">
                 <Setter.Value>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource PanelChoice}">

@@ -5,11 +5,7 @@
         Title="设置"
         Width="720"
         Height="460"
-        WindowStyle="None"
-        ResizeMode="NoResize"
-        AllowsTransparency="True"
-        Background="Transparent"
-        ShowInTaskbar="False"
+        Style="{StaticResource DialogWindow}"
         Topmost="False"
         Focusable="True"
         WindowStartupLocation="Manual">
@@ -57,9 +53,8 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Border Background="{DynamicResource Brush.TopBarBackground}"
+    <Border Style="{StaticResource DialogSurface}"
             BorderBrush="{DynamicResource Brush.TabStripBorder}"
-            BorderThickness="1"
             CornerRadius="14"
             Padding="14"
             SnapsToDevicePixels="True">

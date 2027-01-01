@@ -13,11 +13,6 @@ public partial class CanvasPageView : UserControl
     private CanvasElementView? _selected;
     private TextBox? _editor;
     private bool _creating;
-    private MouseButton? _drag;
-    private bool _panning;
-    private bool _panMoved;
-    private ConceptNodeView? _pendingConceptClick;
-    private Point _last;
     private bool _restored;
     private const double TableInteractionScale = 0.5;
     private bool MoveOnly(CanvasElementView card) =>
@@ -28,7 +23,7 @@ public partial class CanvasPageView : UserControl
         InitializeComponent();
         Details.BodyChanged += (node, delta, separate) => Page.RecordBody(node, delta, separate);
         Details.EndTyping += () => { if (DataContext is CanvasPageController page) page.BreakTyping(); };
-        Details.CanStepBody = (node, redo) => DataContext is CanvasPageController page && page.CanEditBody(node, redo);
+        Details.CanStepBody = (node, redo) => CanNavigateHistory(redo, node);
         Details.StepBody = (node, redo) => NavigateHistory(redo, node);
         InitializeInteraction();
         Details.ReturnToCanvas += ReturnToCanvas;
@@ -77,16 +72,15 @@ public partial class CanvasPageView : UserControl
         UpdateElementCount();
     }
 
-    internal bool Locate(Guid id, Guid? target, string? label, string query,
-        ElementType fromType = ElementType.Concept, ElementType toType = ElementType.Concept)
+    internal bool Locate(Guid id, string query, EdgeSearchTarget? relation = null)
     {
         CommitTitle();
         Point center;
-        if (target != null)
+        if (relation != null)
         {
-            var link = Links.Children.OfType<CanvasEdgeView>().FirstOrDefault(v =>
-                v.Edge.From.Key == new ElementKey(fromType, id) &&
-                v.Edge.To.Key == new ElementKey(toType, target.Value) && v.Edge.Label == label);
+            var edge = relation.Resolve(Page.Edges);
+            if (edge == null) return false;
+            var link = Links.Children.OfType<CanvasEdgeView>().FirstOrDefault(v => v.Edge == edge);
             if (link == null) return false;
             SelectElement(null);
             SelectEdge(link);
@@ -317,144 +311,6 @@ public partial class CanvasPageView : UserControl
         }
         else return;
         e.Handled = true;
-    }
-
-    private void BeginPan(MouseButton button, Point position)
-    {
-        if (button == MouseButton.Left && Host?.ClearSelectionOnPan != false) SelectElement(null);
-        _panStart = Camera.Matrix;
-        StartDrag(button, position);
-        if (_drag == null) return;
-        _panning = true;
-        _panMoved = false;
-        Viewport.Cursor = Cursors.Hand;
-    }
-
-    private void StartDrag(MouseButton button, Point position)
-    {
-        if (!Viewport.CaptureMouse()) return;
-        HistoryEdges.Children.Clear();
-        _drag = button;
-        CommandManager.InvalidateRequerySuggested();
-        _last = position;
-        if (button == MouseButton.Left && _selected != null)
-            _gesture = (_selected, Geometry.Read(_selected.Element));
-        _awaitingThreshold = _gesture != null && Host?.UseDragThreshold != false;
-    }
-
-    private void PointerMove(object sender, MouseEventArgs e)
-    {
-        if (_drag == null)
-        {
-            if (IsPlacing) { Viewport.Cursor = Cursors.Cross; return; }
-            Viewport.Cursor = null;
-            if (Table is { } table && !MoveOnly(table) && table.IsMouseOver && table.Editor?.IsMouseOver != true)
-            {
-                var p = e.GetPosition(table.Cells);
-                if (table.Corner(p, Camera.Matrix.M11) is { } corner)
-                    Viewport.Cursor = corner.left == corner.top ? Cursors.SizeNWSE : Cursors.SizeNESW;
-                else if (table.Divider(p, Camera.Matrix.M11) is { } divider)
-                    Viewport.Cursor = divider.column ? Cursors.SizeWE : Cursors.SizeNS;
-                else if (table.CellAt(p) is (< 0, _) or (_, < 0)) Viewport.Cursor = Cursors.SizeAll;
-            }
-            return;
-        }
-        DragTo(e.GetPosition(Viewport));
-    }
-
-    private void DragTo(Point position)
-    {
-        var delta = position - _last;
-        if (_awaitingThreshold && !_panning && PreviewLine.Visibility != Visibility.Visible)
-        {
-            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-            _awaitingThreshold = false;
-        }
-        _last = position;
-        if (_corner != null && Table is { } cornerTable) ResizeCorner(cornerTable, position);
-        else if (_divider != null && Table is { } table) ResizeAxis(table, position);
-        else if (_resizing && _selected is ImageElementView image) ResizeTo(image, position);
-        else if (_boxOrigin != null) ResizeBox(position);
-        else if (PreviewLine.Visibility == Visibility.Visible) PreviewLink(position);
-        else if (_panning || _drag == MouseButton.Middle)
-        {
-            _panMoved |= delta.LengthSquared > 0;
-            Pan(delta.X, delta.Y);
-        }
-        else if (_selected != null && delta.LengthSquared > 0)
-        {
-            _pendingConceptClick = null;
-            var node = _selected.Element;
-            node.X += delta.X / Camera.Matrix.M11;
-            node.Y += delta.Y / Camera.Matrix.M11;
-            _selected.Place();
-            if (Table != null) UpdateTableTools();
-            if (_selected is ImageElementView) RefreshImages();
-            RefreshLinks(_selected);
-        }
-    }
-
-    private void PointerUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != _drag) return;
-        CompleteDrag(e.GetPosition(Viewport));
-    }
-
-    private void CompleteDrag(Point position)
-    {
-        if (!_panning && _gesture?.Card is ConceptNodeView && PreviewLine.Visibility != Visibility.Visible &&
-            position != _last) DragTo(position);
-        var clicked = _pendingConceptClick;
-        if (_panning && _drag == MouseButton.Left)
-        {
-            // A fast drag can end before WPF delivers another MouseMove.
-            if (position != _last) DragTo(position);
-            if (!_panMoved)
-            {
-                Page.EndBodySession();
-                SelectElement(null);
-            }
-        }
-        if (_boxOrigin != null)
-        {
-            ResizeBox(position);
-            if (_boxedElements.Count + _boxedLinks.Count > 0) Page.EndBodySession();
-            _boxOrigin = null; // Keep the selection on normal release, clear it on capture loss.
-        }
-        if (PreviewLine.Visibility == Visibility.Visible) DropLink(position);
-        else EndDrag();
-        if (clicked != null && clicked == _selected) ShowDetails(clicked);
-    }
-
-    private void CaptureLost(object sender, MouseEventArgs e)
-    {
-        if (e.OriginalSource == Viewport) EndDrag();
-    }
-
-    private void EndDrag()
-    {
-        _pendingConceptClick = null;
-        if (_gesture is { } gesture && !_panning && PreviewLine.Visibility != Visibility.Visible)
-            RecordGeometry(gesture.Card.Element, gesture.Before);
-        _gesture = null;
-        _awaitingThreshold = false;
-        if (_boxOrigin != null)
-        {
-            ClearBox();
-            Details.ShowElement(null);
-            UpdateElementCount();
-        }
-        _boxOrigin = null;
-        SelectionBox.Visibility = Visibility.Collapsed;
-        PreviewLine.Visibility = Visibility.Collapsed;
-        _corner = null;
-        _divider = null;
-        _resizing = _panning = false;
-        _drag = null;
-        CommandManager.InvalidateRequerySuggested();
-        Viewport.Cursor = null;
-        if (Viewport.IsMouseCaptured) Viewport.ReleaseMouseCapture();
     }
 
     private CanvasElementView? HitElement(DependencyObject? hit)

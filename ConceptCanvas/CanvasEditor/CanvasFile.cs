@@ -1,4 +1,7 @@
 using System.IO;
+using System.Security.Cryptography;
+using ConceptCanvas.Workspace;
+using CommitMode = ConceptCanvas.Workspace.DocumentFileWriter.CommitMode;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -23,6 +26,22 @@ internal static class CanvasFile
     public static Snapshot Read(string path)
     {
         using var stream = File.OpenRead(path);
+        return Parse(stream);
+    }
+
+    internal static (Snapshot Data, DocumentVersion Version) ReadVersioned(string path)
+    {
+        using var stream = File.OpenRead(path);
+        using var hash = SHA256.Create();
+        using var input = new CryptoStream(stream, hash, CryptoStreamMode.Read);
+        var data = Parse(input);
+        var version = new DocumentVersion(Convert.ToHexString(hash.Hash!));
+        for (int i = 0; i < data.Edges.Count; i++) data.Edges[i].Origin = (version, i);
+        return (data, version);
+    }
+
+    private static Snapshot Parse(Stream stream)
+    {
         try
         {
             using var json = JsonDocument.Parse(stream);
@@ -100,26 +119,21 @@ internal static class CanvasFile
         return new Snapshot(doc.CanvasId, doc.Elements, edges, doc.CenterX, doc.CenterY, doc.Zoom);
     }
 
-    public static void Write(string path, IReadOnlyList<CanvasElement> elements, IReadOnlyList<CanvasEdge> edges,
-                             double x, double y, double zoom, bool overwrite = true, Guid? canvasId = null)
+    public static DocumentVersion Write(string path, IReadOnlyList<CanvasElement> elements, IReadOnlyList<CanvasEdge> edges,
+                             double x, double y, double zoom, bool overwrite = true, Guid? canvasId = null,
+                             DocumentVersion? expected = null)
     {
         var doc = new Document(2, canvasId ?? Guid.NewGuid(), elements.ToArray(),
             edges.Select(e => new Link(e.From.Key, e.To.Key, e.Label)).ToArray(), x, y, Math.Clamp(zoom, 0.25, 4));
         Resolve(doc);
-        string temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, Path.GetRandomFileName());
-        var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        try
+        var mode = !overwrite || expected?.Missing == true ? CommitMode.CreateNew
+            : expected != null ? CommitMode.ReplaceExisting : CommitMode.MoveOverwrite;
+        using var hash = SHA256.Create();
+        DocumentFileWriter.Write(path, mode, output =>
         {
-            using (output)
-            {
-                JsonSerializer.Serialize(output, doc);
-                output.Flush(true);
-            }
-            File.Move(temp, path, overwrite);
-        }
-        finally
-        {
-            if (File.Exists(temp)) File.Delete(temp);
-        }
+            using var hashing = new CryptoStream(output, hash, CryptoStreamMode.Write, leaveOpen: true);
+            JsonSerializer.Serialize(hashing, doc);
+        }, expected);
+        return new DocumentVersion(Convert.ToHexString(hash.Hash!));
     }
 }
