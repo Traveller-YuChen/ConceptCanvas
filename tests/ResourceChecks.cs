@@ -264,6 +264,127 @@ internal static class ResourceChecks
         Console.WriteLine("PASS  任务日志与调度状态隔离、历史清理保留待处理引用、退出停止接收");
     }
 
+    private static void CheckBrowserLayout(ResourcePageView browser,Window host)
+    {
+        Check(!browser.Scroll.Focusable && !browser.Scroll.IsTabStop && browser.Scroll.FocusVisualStyle == null &&
+            browser.Cards.Focusable && browser.Cards.FocusVisualStyle == null,
+            "文件滚动容器可能抢焦点或显示整圈虚线");
+        double Top(FrameworkElement element) => element.TranslatePoint(new System.Windows.Point(),browser).Y;
+        var bounds = (Top(browser.Tree), Top(browser.Scroll), browser.Scroll.ActualHeight,
+            browser.MoreActions.TranslatePoint(new System.Windows.Point(),browser).X);
+        void CheckBounds()
+        {
+            host.UpdateLayout();
+            Check(bounds == (Top(browser.Tree), Top(browser.Scroll), browser.Scroll.ActualHeight,
+                browser.MoreActions.TranslatePoint(new System.Windows.Point(),browser).X),
+                "筛选挤动了导航树、内容区或工具栏");
+        }
+        browser.SetResourceType("图片");
+        CheckBounds();
+        Check(browser.Entries.Any(e => e.Image != null) && browser.Entries.All(e => e.Text == null)
+            && browser.FilterTool.ToolTip is string summary && summary.Contains("图片"),"图片筛选结果或提示错误");
+        browser.SetFilter("测试标签",true);
+        CheckBounds();
+        browser.SetFilter("测试标签",false);
+        browser.SetResourceType(null);
+        CheckBounds();
+
+        var tree = browser.Tree;
+        var viewer = (System.Windows.Controls.ScrollViewer)tree.Template.FindName("DirectoryScroll",tree);
+        var presenter = (FrameworkElement)viewer.Template.FindName("PART_ScrollContentPresenter",viewer);
+        var bar = (System.Windows.Controls.Primitives.ScrollBar)viewer.Template.FindName("PART_HorizontalScrollBar",viewer);
+        var label = new System.Windows.Controls.TextBlock { Text = "短名称" };
+        var node = new System.Windows.Controls.TreeViewItem { Header = label };
+        tree.Items.Insert(0,node);
+        try
+        {
+            host.UpdateLayout();
+            double height = presenter.ActualHeight;
+            label.Text = new string('长',120);
+            host.UpdateLayout();
+            Check(bar.IsVisible && viewer.ScrollableWidth > 0 && presenter.ActualHeight == height,"长目录名没有可用的横向滚动条");
+            viewer.ScrollToRightEnd();
+            host.UpdateLayout();
+            Check(viewer.HorizontalOffset > 0,"目录树无法横向滚动");
+            label.Text = "短名称";
+            host.UpdateLayout();
+            Check(!bar.IsVisible && presenter.ActualHeight == height && viewer.HorizontalOffset == 0,
+                "横向滚动条消失后视口尺寸或位置错误");
+        }
+        finally { tree.Items.Remove(node); host.UpdateLayout(); }
+        Console.WriteLine("PASS  文件焦点容器、横向滚动预留及筛选布局");
+    }
+
+    private static void CheckBrowserRevision(string file, Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.GetFullPath("独立子库测试"));
+        var store = manager.Store;
+        string project = Path.GetFullPath("子库项目");
+        store.EnsurePictureFolder("images/图片");
+        store.CreateFolder(null,"images","样例");
+        var import = manager.ImportAsync(file, directory: "images/样例");
+        wait(import);
+        var input = Path.GetFullPath("目录测试/图片");
+        Directory.CreateDirectory(Path.Combine(input,"插画"));
+        File.Copy(file,Path.Combine(input,"插画","分镜.png"));
+        ImportBatch Batch(FolderChoice choice, bool ask = false)
+        {
+            var prefs = new BrowserPreferences(PromptFolderConflict: ask, SilentFolderChoice:choice);
+            var task = manager.ImportBatchAsync(new([input],null,"images",false,prefs),
+                _ => new Decision(ImportChoice.Skip),default,folderPrompt: _ => FolderChoice.Skip);
+            wait(task);
+            return task.Result;
+        }
+        Check(Batch(FolderChoice.Skip).Items.Single().Result == "跳过", "同名目录跳过失效");
+        Check(Batch(FolderChoice.Merge,true).Items.Single().Result == "跳过","目录提醒未覆盖静默方式");
+        Check(Batch(FolderChoice.Rename).Items.Single().Folder == "图片 (2)/插画", "重命名丢失下级目录");
+        Check(Batch(FolderChoice.Merge).Items.Single().Folder == "图片/插画", "同名目录未合并");
+        Check(store.Folders(null).Contains("images/默认资源/文档"),"默认资源目录未创建");
+        var txt = store.CreateDocument(null,"images/样例","中文Ａ.txt");
+        var md = store.CreateDocument(project,"样例","大纲.md");
+        File.WriteAllText(store.ResolveDocument(txt),"测试内容");
+        Check(ResourceQuery.Matches(txt.Name,"中文a"),"中文混合搜索失败");
+        bool refused = false;
+        try { store.CreateDocument(null,"images/样例",txt.Name); }
+        catch (IOException) { refused = true; }
+        Check(refused && File.ReadAllText(store.ResolveDocument(txt)) == "测试内容","文档被覆盖");
+        store.Link(project,import.Result.Id,"样例","中文别名");
+        store.TransferDocument(md,project,project,"样例",false,"项目大纲.md");
+        Check(store.ListDocuments(project).Single().Name == "项目大纲.md" &&
+            File.Exists(store.ResolveDocument(md)), "项目改名影响原件");
+        store.TransferDocument(txt,null,null,"images",true);
+        var duplicate = store.ListDocuments(null).Single(d => d.Directory == "images");
+        store.TransferDocument(duplicate,null,null,"images/图片",false,"转移.txt");
+        var moved = store.ListDocuments(null).Single(d => d.Name == "转移.txt");
+        Check(moved.Directory == "images/图片" && File.ReadAllText(store.ResolveDocument(moved)) == "测试内容",
+            "文档复制或移动丢失内容");
+        var beforeRemoval = store.ProjectSnapshot(project);
+        var local = store.InspectFolder(project,"样例");
+        Check(local.Texts.Length == 1 && local.Links.Length == 1,"项目预检遗漏");
+        store.RemoveProjectFolder(local);
+        Check(store.ListDocuments(project).Count == 0 && File.Exists(store.ResolveDocument(md)) &&
+            store.ListImages(project).Count == 0 && store.BinItems().Count == 0,"删除项目子库影响原件或残留引用");
+        var removal = store.ProjectChange(beforeRemoval,store.ProjectSnapshot(project))!;
+        removal.Apply(false);
+        Check(store.ListDocuments(project).Single().Name == "项目大纲.md" && store.ListImages(project).Single().Alias == "中文别名",
+            "撤销项目移除未恢复别名");
+        removal.Apply(true);
+        var plan = store.InspectFolder(null,"images/样例");
+        Check(plan.Texts.Length == 2 && plan.Images.Length == 1,"全局预检遗漏");
+        wait(manager.TrashAsync(plan.Images,plan));
+        var change = store.ArchiveChange(false,plan.Images,plan);
+        change.Apply(false);
+        Check(File.ReadAllText(store.ResolveDocument(txt)) == "测试内容" && store.ListImages().Any(i => i.Id == import.Result.Id),
+            "撤销删除未恢复原文和图片 ID");
+        change.Apply(true);
+        var bin = store.BinItems();
+        Check(bin.Count == 3 && !store.Folders(null).Contains("images/样例"),"子库未完整回收");
+        foreach (var item in bin)
+            if (item.Text is {} doc) store.RestoreDocument(doc);
+            else wait(manager.RestoreAsync(item,false));
+        Check(File.ReadAllText(store.ResolveDocument(txt)) == "测试内容" && store.BinItems().Count == 0,"子库还原失败");
+    }
+
     private static void CheckUncheck(string source, Action<Task> wait)
     {
         var origin = new DateTime(2024, 12, 30, 12, 0, 0);
@@ -281,12 +402,16 @@ internal static class ResourceChecks
             var task = manager.ImportBatchAsync(new([input], project, folder, false, new BrowserPreferences(), destination),
                 _ => throw new Exception("意外冲突"), CancellationToken.None);
             wait(task);
-            Check(task.Result.Items.Single().Result == "导入", "整理样本未入库");
+            Check(task.Result.Items.Single().Result == "导入", "整理样本未入库 " + task.Result.Items.Single().Detail);
             return task.Result;
         }
         var a = Import("第一章");
         var b = Import("第二章");
-        var manual = Import("手动", "images/Uncheck/用户目录");
+        var manual = Import("手动", "images/用户目录");
+        Check(File.Exists(Path.Combine(manager.Root, ".conceptcanvas", "resources.db")) &&
+            Directory.Exists(Path.Combine(manager.Root, ".conceptcanvas", "Uncheck")), "系统目录未隔离");
+        try { store.CreateFolder(null, "images", "unCHECK"); throw new Exception("允许创建托管目录"); }
+        catch (IOException) { }
         ImageResource Read(ImportBatch batch) => store.Find(Guid.Parse(batch.Items.Single().Resource))!;
         string custom = Read(manual).RelativePath;
         var first = Read(a);
@@ -294,12 +419,12 @@ internal static class ResourceChecks
         store.Annotate(null, first, Annotation.Parse("场景", "全局备注"));
         var entry = store.ListImages(project).Single(i => i.Id == first.Id);
         store.Annotate(project, entry, Annotation.Parse("标签", "项目备注"));
-        string userFile = Path.Combine(manager.Root, Path.GetDirectoryName(first.RelativePath)!, "手动保留.txt");
+        string userFile = Path.Combine(Path.GetDirectoryName(LibraryRoot.ImageFile(manager.Root, first.RelativePath))!, "手动保留.txt");
         File.WriteAllText(userFile, "不要移动");
         var created = DateTime.ParseExact(b.Created, "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         ResourceStore.OrganizeResult Run(DateTime now, string reason = "手动", int limit = 50) =>
             store.Organize(now, reason, CancellationToken.None, limit);
-        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        using var db = new Sqlite(LibraryRoot.Index(manager.Root));
         db.Run("DROP TABLE UncheckItems");
         db.Run("DROP TABLE UncheckFolders");
         Check(Run(created).Pending == 2 && Run(created, "数量", 3).Moved == 0, "旧批次识别或用户目录隔离失败");
@@ -312,7 +437,7 @@ internal static class ResourceChecks
             store.ReadItems(a.Id).SequenceEqual(a.Items), "层级、引用、历史或同名隔离错误");
         Console.WriteLine("PASS  Uncheck 时间边界、跨年周、历史兼容、提前整理、同名编号及引用隔离");
         var week = created.AddDays(8);
-        string blocker = Path.Combine(manager.Root, "images", "Uncheck", ResourceStore.Bucket(created, week, false));
+        string blocker = Path.Combine(LibraryRoot.Staging(manager.Root), ResourceStore.Bucket(created, week, false));
         Directory.CreateDirectory(blocker);
         Check(Run(week).Errors.Count == 2 && !Directory.EnumerateFileSystemEntries(blocker).Any(), "占用用户目录");
         Directory.Delete(blocker, false);
@@ -321,12 +446,19 @@ internal static class ResourceChecks
             "' BEGIN SELECT RAISE(ABORT,'模拟失败'); END");
         var partial = Run(week);
         Check(partial.Errors.Count == 1 && partial.Moved == 1 && Read(a).RelativePath == old &&
-            File.Exists(Path.Combine(manager.Root, old)), "单项整理失败影响其他资源或未回滚");
+            File.Exists(LibraryRoot.ImageFile(manager.Root, old)), "单项整理失败影响其他资源或未回滚");
         db.Run("DROP TRIGGER StopOrganize");
         Check(Run(week, "每日").Moved == 1 && Run(week, "每日").Moved == 0, "每日补跑错误");
         var archived = Read(b);
         store.Transfer(null, null, Path.GetDirectoryName(archived.RelativePath)!.Replace('\\','/'), "images", archived, false);
         var relocated = Read(b);
+        try
+        {
+            store.Transfer(null, null, "images","images/Uncheck",relocated,false);
+            throw new Exception("允许移入待整理");
+        }
+        catch (IOException) { }
+        Check(Read(b) == relocated, "移入拦截改变了原资源");
         Check(db.Run("SELECT 1 FROM UncheckItems WHERE Id=?", second.Id.ToString("N")) == null,
             "已手动归档的资源仍被托管");
         Check(Run(created.AddDays(31)).Moved == 1 && Read(a).RelativePath.Contains("按月-") &&
@@ -390,13 +522,13 @@ internal static class ResourceChecks
         try { store.Repair(target, wrong); throw new Exception("接受了错误图片"); }
         catch (IOException) { Check(File.ReadAllText(moved) == "之后的修改", "错误来源触发写入"); }
         wait(manager.RepairAsync(target, other));
-        string preserved = Directory.GetFiles(Path.Combine(manager.Root, "RepairBackups")).Single();
+        string preserved = Directory.GetFiles(Path.Combine(LibraryRoot.Metadata(manager.Root), "RepairBackups")).Single();
         Check(File.ReadAllText(preserved) == "之后的修改" && File.ReadAllBytes(moved).SequenceEqual(File.ReadAllBytes(source)) &&
             File.Exists(other) && store.BinItems(true).Count == 0, "修复前内容未保留或修复不完整");
         Console.WriteLine("PASS  错误来源与目标变化拦截、异常原件留存和内容修复");
         wait(manager.TrashAsync(store.PlanTrash([copy])));
         var backup = store.BinItems().Single();
-        string backupFile = Path.Combine(manager.Root, "RecycleBin", backup.Leaf);
+        string backupFile = Path.Combine(LibraryRoot.Bin(manager.Root), backup.Leaf);
         File.Move(backupFile, backupFile + ".tmp");
         var bin = new RecycleWindow(manager) { Opacity = 0 };
         bin.Show();
@@ -539,7 +671,7 @@ internal static class ResourceChecks
         store.Annotate(null, c, Annotation.Empty);
         var options = store.MergeOptions(batch, hash);
 
-        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        using var db = new Sqlite(LibraryRoot.Index(manager.Root));
         db.Run("CREATE TRIGGER FailMerge BEFORE INSERT ON DuplicateDecisions BEGIN SELECT RAISE(ABORT,'模拟合并失败'); END");
         Reject();
         db.Run("DROP TRIGGER FailMerge");
@@ -557,7 +689,7 @@ internal static class ResourceChecks
         var linked = store.ListImages(project).Single();
         Check(linked.Id == a.Id && linked.Alias == "副本别名" && store.Catalog(project).Get(a.Id, "人物").Note == "项目说明" &&
             store.ListImages().Single().Id == a.Id && store.Find(b.Id)!.Id == a.Id &&
-            Directory.GetFiles(Path.Combine(manager.Root, "RecycleBin")).Length == 2, "迁移引用或归档失败");
+            Directory.GetFiles(LibraryRoot.Bin(manager.Root)).Length == 2, "迁移引用或归档失败");
         var next = Copy();
         batch = Scan().Id;
         wait(manager.MergeAsync(batch, hash, store.MergeOptions(batch, hash), next.Id));
@@ -605,7 +737,7 @@ internal static class ResourceChecks
         var entries = store.BinItems(true);
         Check(entries.Count == 4 && entries.All(e => e.Problem == ""), "回收站初次核验失败");
         var version = entries.Single(e => e.Current != null);
-        string backup = Path.Combine(manager.Root, "RecycleBin", version.Leaf);
+        string backup = Path.Combine(LibraryRoot.Bin(manager.Root), version.Leaf);
         string live = Path.Combine(manager.Root, version.Current!.RelativePath);
         byte[] oldBytes = File.ReadAllBytes(backup), currentBytes = File.ReadAllBytes(live);
         void Reject()
@@ -621,7 +753,7 @@ internal static class ResourceChecks
         Check(store.BinItems(true).Count(e => e.Problem != "") == 1, "备份内容变更未识别");
         Reject();
         File.WriteAllBytes(backup, oldBytes);
-        using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+        using var db = new Sqlite(LibraryRoot.Index(manager.Root));
         db.Run("CREATE TRIGGER FailRestore BEFORE DELETE ON OldImages BEGIN SELECT RAISE(ABORT,'模拟失败'); END");
         Reject();
         db.Run("DROP TRIGGER FailRestore");
@@ -640,7 +772,7 @@ internal static class ResourceChecks
         Check(store.BinItems().Single(i => i.Current != null).Original!.Width == 3, "现版未归档");
         try { store.Restore(version, true); throw new Exception("旧快照重复恢复"); } catch (IOException) { }
         Console.WriteLine("PASS  版本恢复、现版留存、路径冲突、旧记录拒绝、损坏保护与移动后回滚");
-        var window = new RecycleWindow(manager) { Opacity = 0 };
+        var window = new RecycleWindow(manager, versions: true) { Opacity = 0 };
         window.Show();
         wait(window.Pending);
         window.Entries.SelectedItem = window.Entries.Items.Cast<ResourceStore.BinItem>()
@@ -650,9 +782,9 @@ internal static class ResourceChecks
         wait(window.Pending);
         Check(window.Entries.Items.Count == 3 && store.Find(forwarded)!.Id == next.Id &&
             store.ListImages().Select(i => i.Caption).Distinct().Count() == 2, "恢复副本影响了转发或重名");
-        string orphan = Path.Combine(manager.Root, "RecycleBin", "未登记.png");
+        string orphan = Path.Combine(LibraryRoot.Bin(manager.Root), "未登记.png");
         File.WriteAllBytes(orphan, oldBytes);
-        string missing = Path.Combine(manager.Root, "RecycleBin", store.BinItems().First().Leaf);
+        string missing = Path.Combine(LibraryRoot.Bin(manager.Root), store.BinItems().First().Leaf);
         File.Move(missing, missing + ".tmp");
         window.Audit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         wait(window.Pending);
@@ -660,6 +792,110 @@ internal static class ResourceChecks
             File.Exists(orphan) && File.Exists(occupied), "孤立文件或缺失备份核对错误");
         window.Close();
         Console.WriteLine("PASS  回收站窗口、合并副本独立恢复、重名编号及中断后异常检查");
+    }
+
+    private static void CheckImportPlanning(string root,string source)
+    {
+        var planner = new ConceptCanvas.ResourceImport.ImportPlanner(root,
+            project => project == null ? ["images/素材"] : []);
+        var settings = new BrowserPreferences(SilentFolderChoice:FolderChoice.Rename);
+        var plan = new ImportPlan([source],null,"images",false,settings);
+        var batch = new ImportBatch("plan","","");
+        planner.Prepare(plan,batch,"images/Uncheck/demo",null,null,CancellationToken.None);
+        Check(batch.Items.Count==4 && batch.Items.All(i => i.Folder.Split('/')[0]=="素材 (2)") &&
+            batch.Items.Any(i => i.EmptyFolder && i.Folder=="素材 (2)/空目录"),"规划时未统一映射同名目录及空子目录");
+        var skipped = new ImportBatch("skip","","");
+        int prompts=0;
+        planner.Prepare(plan with {Settings=settings with {PromptFolderConflict=true}},skipped,
+            "images/Uncheck/demo",null,_=>{ prompts++; return FolderChoice.Skip; },CancellationToken.None);
+        Check(prompts==1 && skipped.Items.All(i=>i.Result=="跳过") && !Directory.Exists(root),
+            "导入规划重复询问、漏掉子项或提前写入目标库");
+        Console.WriteLine("PASS  导入规划独立运行，重命名和跳过覆盖整个子树，未创建目标库");
+    }
+
+    internal static void CheckGeneralImports(string root,Action<Task> wait)
+    {
+        var manager = new ResourceManager(Path.Combine(root,"库"));
+        var store = manager.Store;
+        string source = Directory.CreateDirectory(Path.Combine(root,"素材")).FullName;
+        Directory.CreateDirectory(Path.Combine(source,"空目录"));
+        string file = Path.Combine(source,"资料.bin");
+        File.WriteAllBytes(file,[0,1,255]);
+        File.WriteAllText(Path.Combine(source,"无后缀"),"");
+        File.WriteAllText(Path.Combine(source,"大纲.md"),"第一章");
+        CheckImportPlanning(Path.Combine(root,"规划只读测试"),source);
+        var plan = new ImportPlan([source],null,"images",false,new());
+        ImportBatch Run(ImportPlan next,ImportItem[]? retry=null)
+        {
+            var task = manager.ImportBatchAsync(next,c=>new(ImportChoice.Skip),default,retryItems:retry);
+            wait(task);
+            return task.Result;
+        }
+        void Replay(ImportBatch batch,bool redo)
+        {
+            foreach (var change in redo ? batch.Changes.AsEnumerable() : batch.Changes.AsEnumerable().Reverse())
+                change.Apply(redo);
+        }
+
+        var first = Run(plan);
+        Check(first.Items.Count==4 && first.State=="完成" && store.ListDocuments(null).Count==3 &&
+            store.Folders(null).Contains("images/素材/空目录"),"混合目录导入缺少空目录或无后缀文件");
+        Replay(first,false);
+        Check(store.ListDocuments(null).Count==0 && !store.Folders(null).Contains("images/素材"),"整批撤销残留文件");
+        Replay(first,true);
+        var doc=store.ListDocuments(null).Single(d=>d.Name=="资料.bin");
+        string target=store.ResolveDocument(doc);
+        Check(File.ReadAllBytes(target).SequenceEqual(new byte[]{0,1,255}),"二进制还原不一致");
+        File.WriteAllText(file,"新版本");
+        var replacement=Run(plan with {Paths=[file],Folder=doc.Directory,OnName=ImportChoice.Replace});
+        Check(replacement.Items.Single().Result=="替换" && File.ReadAllText(target)=="新版本","普通文件替换失败");
+        Replay(replacement,false);
+        Check(File.ReadAllBytes(target).Length==3,"无法恢复替换前的内容");
+        Replay(replacement,true);
+        string project=Path.Combine(root,"项目");
+        string alias=Path.Combine(root,"别名.bin");
+        File.Copy(file,alias);
+        var linked=Run(plan with {Paths=[alias],Project=project,Folder="场景",Automatic=true,
+            Settings=new BrowserPreferences(DuplicateMode:2)});
+        Check(linked.Items.Single().Result=="复用" && store.ListDocuments(project).Single().Name=="别名.bin",
+            "项目复用没有建立别名");
+        Replay(linked,false);
+        Check(store.ListDocuments(project).Count==0 && File.Exists(target),"撤销引用误删原件");
+        Replay(linked,true);
+        var missing=Path.Combine(root,"补录.dat");
+        var partial=Run(plan with {Paths=[missing,alias],Automatic=true,Settings=new BrowserPreferences(Routes:"其他=素材")});
+        Check(partial.State=="部分失败" && store.ListDocuments(null).Any(d=>d.Relative=="images/素材/别名.bin"),
+            "定向导入或部分失败状态不正确");
+        var rows=store.ReadItems(partial.Id);
+        File.WriteAllText(missing,"补录");
+        var retried=Run(rows[0].Retry!,[rows.Single(i=>i.Result=="失败") with {Result="未执行"}]);
+        Check(retried.Items.Single().Result=="导入" && store.ListDocuments(null).Count==5,"重试遗漏失败项或重复导入成功项");
+        var mixed=Run(plan with {Automatic=true,Settings=new BrowserPreferences(Routes:"其他=素材")});
+        Check(mixed.Items.All(i=>i.Destination!=null && LibraryRoot.Reserved(i.Destination)) &&
+            mixed.Items.Select(i=>i.Destination).Distinct().Count()==1,"多种定向规则拆散混合目录");
+        store.EnsurePictureFolder("images/默认资源/图片");
+        var folder=store.InspectFolder(null,"images/默认资源/图片");
+        store.Trash(folder.Images,folder);
+        store.EnsurePictureFolder("images/默认资源/图片");
+        Check(!store.Folders(null).Contains("images/默认资源/图片"),"删除图片目录后被强制重建");
+        var interrupted = plan with {Paths=[file,file,alias],Folder="images/取消测试"};
+        var task=manager.ImportBatchAsync(interrupted,_=>new(ImportChoice.Cancel),default);
+        wait(task);
+        var saved=store.ReadItems(task.Result.Id);
+        Check(task.Result.State=="已取消" && saved[0].Result=="导入" && saved.Skip(1).All(i=>i.Result=="未执行"),
+            "取消操作没有保留已完成项或错误记录未执行项");
+        var remaining=saved.Skip(1).ToArray();
+        var resumed=Run(saved[0].Retry!,remaining);
+        Check(resumed.Items.Count==2 && resumed.Items[0].Result=="跳过" && resumed.Items[1].Result=="导入" &&
+            store.ListDocuments(null).Count(d=>d.Directory=="images/取消测试")==2,"继续批次重复导入或遗漏文件");
+        using var pause=new ManualResetEventSlim(false);
+        using var cancel=new CancellationTokenSource();
+        var paused=manager.ImportBatchAsync(interrupted,_=>new(ImportChoice.Skip),cancel.Token,
+            progress:_=>cancel.Cancel(),pause:pause);
+        wait(paused);
+        Check(paused.Result.State=="已取消" && paused.Result.Items.All(i=>i.Result=="未执行"),
+            "等待暂停时未响应取消");
+        Console.WriteLine("PASS  混合目录、普通文件替换、别名复用、定向、暂停取消、继续、重试及批次撤销重做");
     }
 
     private static void CheckImports(string source, Action<Task> wait)
@@ -672,7 +908,7 @@ internal static class ResourceChecks
         File.Copy(source, a);
         File.Copy(source, b);
         File.WriteAllText(Path.Combine(child, "损坏.png"), "invalid");
-        File.WriteAllText(Path.Combine(folder, "说明.txt"), "忽略非图片");
+        File.WriteAllText(Path.Combine(folder, "说明.txt"), "保留普通文件");
         var prefs = new BrowserPreferences();
         ImportBatch Import(ImportPlan plan, Func<ImportConflict, Decision>? decide = null)
         {
@@ -681,23 +917,24 @@ internal static class ResourceChecks
             return task.Result;
         }
         var first = Import(new([folder], null, "images", false, prefs));
-        Check(first.Items.Count == 3 && first.Items.Count(i => i.Result == "导入") == 2 &&
+        Check(first.Items.Count == 4 && first.Items.Count(i => i.Result == "导入") == 3 &&
             first.Items.Count(i => i.Result == "失败") == 1 && first.Items.Count(i => i.Match != "") == 1 &&
             store.ListImages().Any(i => i.RelativePath.Contains("子目录")), "层级、异名重复或失败统计错误");
         var flatten = Import(new([folder], null, "images/平铺", true, prefs));
-        Check(flatten.Items.Count(i => i.Result == "导入") == 2 &&
+        Check(flatten.Items.Count(i => i.Result == "导入") == 3 &&
             store.ListImages().Count(i => Path.GetDirectoryName(i.RelativePath) == Path.Combine("images","平铺")) == 2, "目录未展平");
         var auto = Import(new([a], null, "images", false, prefs with { DuplicateMode = 2 }));
         Check(auto.Items.Single().Result == "导入", "多候选不应自动合并");
-        var recursive = Import(new([b], null, "images/导入样本", false, prefs with { GlobalDeep = true, GlobalContent = true }),
-            c => c.Kind == "内容唯一" && c.CanReuse ? new(ImportChoice.Reuse) : new(ImportChoice.Cancel));
-        Check(recursive.Items.Single().Result == "复用", "递归内容唯一检查错误");
+        var recursive = Import(new([b], null, "images/导入样本", false, prefs with { GlobalDeep = true, GlobalContent = true }));
+        Check(recursive.Items.Single().Result == "导入", "其他目录的同名或同内容文件不应阻止导入");
+        Check(first.State=="部分失败" && store.ListDocuments(null).Count(d=>d.Name=="说明.txt")==2,
+            "混合导入遗漏文件或失败状态");
         var rename = Import(new([a,a], null, "images", false, prefs), c => new(ImportChoice.Rename, c.Suggested, true));
         Check(rename.Items.All(i => i.Result == "导入") && store.ListImages().Any(i => i.Name == "港口 (3).png"), "批量自动编号失败");
         var cancel = Import(new([b,a,a], null, "images", false, prefs), _ => new(ImportChoice.Cancel));
         Check(cancel.State == "已取消" && cancel.Items[0].Result == "导入" &&
             store.ReadItems(store.History().First().Id).Count(i => i.Result == "未执行") == 2, "取消批次丢失进度");
-        Console.WriteLine("PASS  目录保留与展平、批次历史、静默重复、递归唯一、自动编号及取消");
+        Console.WriteLine("PASS  目录保留与展平、批次历史、静默重复、目录独立、自动编号及取消");
 
         var old = store.ListImages().Single(i => i.Name == "港口.png" && Path.GetDirectoryName(i.RelativePath) == "images");
         string project = Path.GetFullPath("导入项目");
@@ -719,7 +956,7 @@ internal static class ResourceChecks
             store.Find(old.Id)!.Checksum == old.Checksum && store.Catalog(project).Get(link.Id, "").Note == "仅项目可见",
             "项目替换更改原图或丢失附加信息");
         var replacePlan = new ImportPlan([replacement], null, "images", false, prefs);
-        using (var db = new Sqlite(Path.Combine(manager.Root, "resources.db")))
+        using (var db = new Sqlite(LibraryRoot.Index(manager.Root)))
         {
             db.Run("CREATE TRIGGER StopReplace BEFORE UPDATE ON Resources BEGIN SELECT RAISE(ABORT,'模拟失败'); END");
             var failed = Import(replacePlan, _ => new(ImportChoice.Replace));
@@ -732,7 +969,7 @@ internal static class ResourceChecks
         wait(current);
         Check(replaced.Items.Single().Result == "替换" && current.Result.PixelWidth == 2 &&
             !ReferenceEquals(before.Result,current.Result) && store.Find(old.Id)!.Width == 2 &&
-            File.ReadAllBytes(Directory.GetFiles(Path.Combine(manager.Root, "RecycleBin")).Single()).SequenceEqual(File.ReadAllBytes(a)) &&
+            File.ReadAllBytes(Directory.GetFiles(LibraryRoot.Bin(manager.Root)).Single()).SequenceEqual(File.ReadAllBytes(a)) &&
             File.Exists(replacement), "全局替换未保留 ID、旧图或缓存失效");
         Console.WriteLine("PASS  项目仅换引用、全局替换保留 ID、旧版本留存、缓存与失败回滚");
         string secondProject = Path.GetFullPath("独立项目");
@@ -810,7 +1047,7 @@ internal static class ResourceChecks
         Check(Rescan().All(i => i.Match != ""), "过期后未重新发现");
         Console.WriteLine("PASS  跨批次忽略列表、过期视图保护、多选恢复、180 天边界与历史隔离");
         Console.WriteLine("PASS  整组忽略、重新扫描、新成员、恢复、保留全部与外部变更保护");
-        using (var legacy = new Sqlite(Path.Combine(manager.Root, "resources.db")))
+        using (var legacy = new Sqlite(LibraryRoot.Index(manager.Root)))
         {
             legacy.Run("DELETE FROM ImportSummaries WHERE Batch=?", scan.Result.Id);
             legacy.Run("INSERT INTO ImportBatches VALUES('unrelated','earlier','test','完成')");
@@ -828,6 +1065,22 @@ internal static class ResourceChecks
         importDialog.Show();
         Check(importDialog.Start.IsEnabled && importDialog.Storage == "images", "默认全局目标目录错误");
         importDialog.Close();
+        var prefsWindow = new ConceptCanvas.Dialogs.SettingsWindow(new ConceptCanvas.Tabs.TabStrip()) { Opacity = 0, ShowInTaskbar = false };
+        prefsWindow.Show();
+        prefsWindow.FolderMode.SelectedIndex = 1;
+        prefsWindow.UpdateLayout();
+        Check(!prefsWindow.FolderAction.IsEnabled,"选择提醒未禁用静默方式");
+        prefsWindow.FolderMode.SelectedIndex = 0;
+        prefsWindow.UpdateLayout();
+        Check(prefsWindow.FolderAction.IsEnabled,"静默方式未恢复");
+        prefsWindow.Close();
+        var directed = new BrowserPreferences(RouteProjectPictures:true);
+        var route = new BatchImportWindow(new([],Path.GetFullPath("定向项目"),"",false,directed),[directed.PictureFolder]);
+        Check(route.Storage == "images/默认资源/图片","项目图片定向失败");
+        route.Close();
+        var conflictDialog = new FolderConflictWindow("例子") { Opacity=0,ShowInTaskbar=false };
+        conflictDialog.Show();
+        conflictDialog.Close();
         Console.WriteLine("PASS  指定目录扫描、按批次分组、导入及冲突窗口");
     }
 
@@ -1022,11 +1275,13 @@ internal static class ResourceChecks
         Check(imports.Result[1] == asset && File.Exists(file) && File.Exists(stored) &&
             Directory.GetFiles(Path.GetDirectoryName(stored)!).Length == 1, "原图丢失或重复入库");
         CheckLibraries(file, asset, wait);
+        CheckGeneralImports(Path.GetFullPath("通用文件导入验收"),wait);
         CheckImports(file, wait);
         CheckMerge(file, wait);
         CheckTrash(file, wait);
         CheckRepair(file, wait);
         CheckUncheck(file, wait);
+        CheckBrowserRevision(file,wait);
         CheckJobs(file, wait);
         CheckNotices(window, file, wait);
         CheckExpiry(file, wait);
@@ -1056,11 +1311,141 @@ internal static class ResourceChecks
         var host = new Window { Content = browser, DataContext = isolated, Opacity = 0, ShowInTaskbar = false };
         host.Show();
         wait(browser.ReloadAsync());
+        void SnapshotBrowser(string name)
+        {
+            if (Environment.GetEnvironmentVariable("CC_BROWSER_PREVIEW") is not string output) return;
+            host.UpdateLayout();
+            browser.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            host.UpdateLayout();
+            var bmp = new RenderTargetBitmap((int)browser.ActualWidth, (int)browser.ActualHeight, 96, 96,
+                System.Windows.Media.PixelFormats.Pbgra32);
+            bmp.Render(browser);
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(bmp));
+            using var fs = File.Create(Path.Combine(output,name+".png"));
+            enc.Save(fs);
+        }
+        host.Width = 1100;
+        host.Height = 660;
+        SnapshotBrowser("home");
+        var linkWindow = new ProjectReferenceWindow(Path.GetFullPath("弹窗测试"),asset,false,["人物","人物/主角"])
+            { Opacity=0, ShowInTaskbar=false };
+        linkWindow.Show();
+        Check(linkWindow.Destination.Items.Count == 3,"项目目录选择不完整");
+        linkWindow.Close();
+        browser.Navigate("全局资源库/默认资源/图片");
+        browser.HorizontalAlignment = HorizontalAlignment.Left;
+        browser.Width = 328;
+        host.UpdateLayout();
+        SnapshotBrowser("crumbs");
+        Check(browser.Crumbs.Children.OfType<System.Windows.Controls.Button>().Any(b => b.Content as string == "…"),
+            "窄栏未折叠多级目录");
+        browser.Width = double.NaN;
+        browser.HorizontalAlignment = HorizontalAlignment.Stretch;
+        browser.Navigate(ResourcePageView.Home);
+        host.UpdateLayout();
+        browser.Navigate(ResourcePageView.Bin);
+        wait(((ArchivePane)browser.ArchiveHost.Content).Pending);
+        browser.Navigate(ResourcePageView.Versions);
+        wait(((ArchivePane)browser.ArchiveHost.Content).Pending);
+        Click(browser.Back);
+        Check(browser.Location == ResourcePageView.Bin, "回收站导航异常");
+        browser.Navigate(ResourcePageView.Global);
+        browser.AskName(ResourcePageView.Global,null,".md");
+        SnapshotBrowser("edit");
+        Check(browser.NewName.TextAlignment == TextAlignment.Center && browser.Cards.FocusVisualStyle == null,
+            "命名文本未居中或容器仍有焦点虚线");
+        wait(browser.CommitNameAsync("世界观设定"));
+        wait(browser.ReplayAsync(false));
+        Check(browser.Entries.All(e => e.Label != "世界观设定.md"),"撤销创建失败 · "+browser.Status.Text);
+        var occupied = Path.Combine(manager.Root,"images","世界观设定.md");
+        File.WriteAllText(occupied,"保留现有文件");
+        try
+        {
+            wait(browser.ReplayAsync(true));
+            Check(File.ReadAllText(occupied) == "保留现有文件" && browser.Entries.All(e=>e.Label!="世界观设定.md"),
+                "重做错误覆盖同名文件");
+        }
+        finally { File.Delete(occupied); }
+        wait(browser.ReplayAsync(true));
+        var world = browser.Entries.Single(e => e.Label == "世界观设定.md");
+        browser.SelectEntry(browser.Entries.IndexOf(world),0);
+        Check(browser.HandleFileKey(System.Windows.Input.Key.F2,modifiers:0),"F2 失效");
+        wait(browser.CommitNameAsync("改名.md"));
+        wait(browser.ReplayAsync(false));
+        Check(browser.Entries.Any(e=>e.Label=="世界观设定.md"),"文档改名撤销失败 · "+browser.Status.Text);
+        wait(browser.ReplayAsync(true));
+        Check(browser.Entries.Any(e=>e.Label=="改名.md"),"文档改名重做失败");
+        wait(browser.ReplayAsync(false));
+        browser.SelectEntry(browser.Entries.FindIndex(e => e.Label=="世界观设定.md"),0);
+        Check(browser.HandleFileKey(System.Windows.Input.Key.C,modifiers:System.Windows.Input.ModifierKeys.Control),"复制快捷键失效");
+        wait(browser.PasteAsync(browser.Location));
+        Check(browser.Entries.Count(e=>e.Text!=null)==2,"文档粘贴失败");
+        wait(browser.ReplayAsync(false));
+        Check(browser.Entries.Count(e=>e.Text!=null)==1,"复制撤销失败");
+        browser.SelectEntry(browser.Entries.FindIndex(e => e.Label=="世界观设定.md"),0);
+        Check(browser.HandleFileKey(System.Windows.Input.Key.X,modifiers:System.Windows.Input.ModifierKeys.Control) &&
+            browser.Status.Parent == browser.PageStatus,"剪切快捷键或状态栏挂载失效");
+        wait(browser.PasteAsync("全局资源库/默认资源/文档"));
+        Check(manager.Store.ListDocuments(null).Single().Directory=="images/默认资源/文档","剪切未移动文档");
+        wait(browser.ReplayAsync(false));
+        Check(browser.Entries.Any(e=>e.Label=="世界观设定.md"),"移动撤销失败");
+        var imageEntry = browser.Entries.Single(e=>e.Image != null);
+        wait(browser.TransferAsync([imageEntry],browser.Location,false,"测试改名.png"));
+        Check(browser.Entries.Any(e=>e.Label=="测试改名.png"),"图片重命名失败");
+        wait(browser.ReplayAsync(false));
+        Check(browser.Entries.Any(e=>e.Image==asset) && File.Exists(stored),"图片改名撤销未恢复原路径");
+        browser.AskName(browser.Location,null,".txt");
+        var escape = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(browser),Environment.TickCount,System.Windows.Input.Key.Escape)
+            { RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+        browser.NewName.RaiseEvent(escape);
+        Check(escape.Handled && !browser.NewName.IsVisible,"Esc 未退出命名");
+        browser.AskName(browser.Location,null);
+        browser.NewName.Text = "跳转前提交";
+        browser.Navigate("全局资源库/默认资源");
+        for (int n=0; n<200 && browser.Location==ResourcePageView.Global; n++) wait(Task.Delay(10));
+        Check(browser.Location=="全局资源库/默认资源" && manager.Store.Folders(null).Contains("images/跳转前提交"),
+            "切换目录前未提交");
+        wait(browser.ReplayAsync(false));
+        browser.Navigate(ResourcePageView.Global);
+        Check(browser.MoveSelection(System.Windows.Input.Key.Home,0) && browser.MoveSelection(System.Windows.Input.Key.Right,System.Windows.Input.ModifierKeys.Shift)
+            && browser.Snapshot().Selected.Length == 2, "键盘扩选失败");
+        browser.Search.Text = "世界观";
+        host.UpdateLayout();
+        SnapshotBrowser("search");
+        Check(browser.ClearSearch.IsVisible, "搜索清除按钮未显示");
+        Check(browser.Entries.Single().Label == "世界观设定.md","中文文档检索失败");
+        // Concurrent content deduplication may keep either Chinese filename.
+        browser.Search.Text = Path.GetFileNameWithoutExtension(asset.Caption);
+        Check(browser.Entries.Any(i => i.Image?.Id == asset.Id),"中文图片检索失败");
+        browser.Search.Clear();
+        Check(browser.Snapshot().Selected.Length == 2 && !browser.Snapshot().List,"关闭搜索丢失原选择或视图");
+        browser.Navigate(ResourcePageView.Home);
+        Check(browser.Overview.IsVisible && browser.Places.Children.Count >= 3 && browser.Feeds.Children.Count == 3 &&
+            !browser.NewTool.IsEnabled && browser.MoreActions.IsVisible, "主页分区或固定工具异常");
+        Check(BrowserPreferences.TypeOf(".PNG") == "图片" && BrowserPreferences.TypeOf(".unknown") == "其他" &&
+            new BrowserPreferences().RecentLimit == 6, "资源类型或访问数量默认值异常");
+        Click((System.Windows.Controls.Button)browser.Feeds.Children[1]);
+        Check(browser.Entries.Any(i => i.Image?.Id == asset.Id), "最近导入未显示已入库图片");
+        Click((System.Windows.Controls.Button)browser.Feeds.Children[0]);
+        browser.Navigate(ResourcePageView.Pending);
+        Check(!browser.NewTool.IsEnabled && browser.Entries.All(i => i.Image != null), "待整理暴露普通目录操作");
+        browser.Navigate(ResourcePageView.Home);
         Check(browser.Location == ResourcePageView.Home, "首次打开应进入资源主页");
         browser.Navigate(ResourcePageView.Global);
-        browser.Navigate(ResourcePageView.Global + "/images");
+        Check(browser.Entries.Any(i => i.Label == "默认资源") && !browser.Entries.Any(i => i.Label is "images" or "Uncheck"),
+            "全局库不得暴露内部目录");
+        browser.Navigate(ResourcePageView.All);
+        browser.Navigate(ResourcePageView.Global);
         host.UpdateLayout();
+        CheckBrowserLayout(browser,host);
         var selectedNode = (System.Windows.Controls.TreeViewItem)browser.Tree.SelectedItem;
+        selectedNode.IsExpanded = false;
+        browser.Navigate("全局资源库/默认资源/图片");
+        Check(!selectedNode.IsExpanded && browser.NewTool.IsEnabled, "路径变化展开了导航树或未更新工具");
+        browser.Navigate(ResourcePageView.All);
+        browser.Navigate(ResourcePageView.Global);
         selectedNode.Focus();
         host.UpdateLayout();
         var selectedRow = selectedNode.Template.FindName("Row", selectedNode) as System.Windows.Controls.Border;
@@ -1081,6 +1466,10 @@ internal static class ResourceChecks
         {
             browser.Width = width;
             host.UpdateLayout();
+            if (width == 328) SnapshotBrowser("small");
+            Check(browser.MoreActions.IsVisible && browser.MoreActions.TranslatePoint(
+                new System.Windows.Point(browser.MoreActions.ActualWidth,0),browser).X <= width,
+                $"宽度 {width} 的更多菜单不可用");
             Check(browser.Search.ActualWidth >= 95 &&
                 browser.Import.TranslatePoint(new System.Windows.Point(browser.Import.ActualWidth, 0), browser).X <= width &&
                 (browser.MoreActions.IsVisible || browser.ViewAction.IsVisible), $"宽度 {width} 的搜索或工具不可用");
@@ -1092,16 +1481,16 @@ internal static class ResourceChecks
         void Click(System.Windows.Controls.Button button) =>
             button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Click(browser.Back);
-        Check(browser.Location == ResourcePageView.Global, "后退失败");
+        Check(browser.Location == ResourcePageView.All, "后退失败");
         Click(browser.Forward);
-        Check(browser.Entries.Single().Image?.Id == asset.Id, "前进没有恢复图片目录");
-        browser.SelectEntry(0, System.Windows.Input.ModifierKeys.None);
+        Check(browser.Entries.Single(i => i.Image != null).Image?.Id == asset.Id, "前进没有恢复图片目录");
+        browser.SelectEntry(browser.Entries.FindIndex(i => i.Image != null), System.Windows.Input.ModifierKeys.None);
         Check(browser.Snapshot().Selected.Length == 1 && browser.TargetCanvas == null &&
             isolated.TabManager.Count == 0, "无画布时选择图片错误");
         wait(isolated.OpenPageAsync(PageDefinition.Canvas, "临时画布"));
         Check(browser.TargetCanvas != null, "打开画布后目标不可用");
         wait(isolated.Navigation.CloseTabAsync(isolated.TabManager.SelectedItem!));
-        Check(browser.TargetCanvas == null && browser.Entries.Count == 1, "关闭最后画布影响浏览");
+        Check(browser.TargetCanvas == null && browser.Entries.Count(i => i.Image != null) == 1, "关闭最后画布影响浏览");
         var projectA = Path.GetFullPath("项目甲");
         manager.Store.Link(projectA, asset.Id, "人物/主角", "沈岚");
         manager.Store.Annotate(null, asset, Annotation.Parse("人物/侠客,白塔", "原图简介"));
@@ -1109,6 +1498,13 @@ internal static class ResourceChecks
         manager.Store.Pin(projectA, "人物/主角", true);
         isolated.SetProject(projectA);
         wait(browser.ReloadAsync());
+        browser.Navigate("项目资源库/人物");
+        browser.Search.Text = "沈岚";
+        browser.SetRecursive(false);
+        Check(browser.Entries.Count == 0,"仅当前目录仍匹配下级文件");
+        browser.SetRecursive(true);
+        browser.RevealResult(browser.Entries.Single());
+        Check(browser.Location == "项目资源库/人物/主角" && browser.Snapshot().Selected.Length == 1,"搜索定位失败");
         browser.Navigate("项目资源库/人物");
         browser.Search.Text = "沈岚";
         Check(browser.Entries.Single().Image?.Caption == "沈岚", "搜索未覆盖项目子目录和别名");
@@ -1150,7 +1546,7 @@ internal static class ResourceChecks
         Check(browser.Entries.Single().Path == "项目资源库/人物/主角", "项目快捷入口缺失");
         browser.Navigate("项目资源库/人物");
         Console.WriteLine("PASS  详情窗格、标签搜索、交集、清除路径与快捷访问");
-        using (var db = new Sqlite(Path.Combine(manager.Root, "resources.db")))
+        using (var db = new Sqlite(LibraryRoot.Index(manager.Root)))
         {
             db.Run("BEGIN IMMEDIATE");
             for (int i = 0; i < 120; i++)
@@ -1176,7 +1572,8 @@ internal static class ResourceChecks
         wait(browser.ReloadAsync());
         Check(browser.Location == ResourcePageView.Project && browser.Entries.Count == 0, "切换项目后仍显示上一个项目的图片");
         browser.Navigate(ResourcePageView.All);
-        var item = browser.Entries.Single();
+        Check(browser.Entries.Single(e => e.Text != null).Label == "世界观设定.md", "切换项目后全局文档丢失");
+        var item = browser.Entries.Single(e => e.Image != null);
         browser.CaptureEntries([item], false);
         browser.Navigate(ResourcePageView.Project);
         wait(browser.PasteAsync(browser.Location));
@@ -1207,7 +1604,7 @@ internal static class ResourceChecks
             "被拦截的剪切未保留或跨项目粘贴错误");
         browser.Navigate(ResourcePageView.Project);
         wait(browser.TransferAsync([browser.Entries.Single()], ResourcePageView.Global, false));
-        Check(browser.Location == "全局资源库/images" && browser.Snapshot().Selected.Length == 1 &&
+        Check(browser.Location == ResourcePageView.Global && browser.Snapshot().Selected.Length == 1 &&
             File.Exists(stored), "项目拖回全局应只定位原图");
         var targetProject = isolated.ProjectRoot!;
         manager.Store.Transfer(targetProject, targetProject, "", "另一处", asset, true);
@@ -1224,7 +1621,7 @@ internal static class ResourceChecks
         Console.WriteLine("PASS  无画布浏览图片、打开及关闭最后一张画布");
         string Scalar(string sql)
         {
-            using var db = new Sqlite(Path.Combine(manager.Root, "resources.db"));
+            using var db = new Sqlite(LibraryRoot.Index(manager.Root));
             return db.Run(sql) ?? "";
         }
         Check(Scalar("SELECT count(*) FROM Resources") == "1" &&
@@ -1320,7 +1717,7 @@ internal static class ResourceChecks
         catch (FileNotFoundException) { }
         File.Move(hidden, stored);
         wait(cold.Cache.GetAsync(asset.Id, 120));
-        File.Delete(Path.Combine(manager.Root, "resources.db"));
+        File.Delete(LibraryRoot.Index(manager.Root));
         wait(new ResourceManager(manager.Root).Cache.GetAsync(asset.Id, 120));
         Check(Scalar("SELECT count(*) FROM Images") == "1", "索引丢失后未恢复图片记录");
         wait(vm.OpenPageAsync(PageDefinition.Canvas, "素材插入测试"));

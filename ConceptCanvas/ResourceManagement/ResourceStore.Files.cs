@@ -59,6 +59,22 @@ internal sealed partial class ResourceStore
         return paths;
     }
 
+    internal void EnsurePictureFolder(string path)
+    {
+        if (!path.StartsWith("images/") || LibraryRoot.Reserved(path)) throw new IOException("图片默认目录无效。");
+        if (!File.Exists(_path)) { using var created = Open(); }
+        using var db = Open();
+        db.Run("CREATE TABLE IF NOT EXISTS KnownFolders(Path TEXT PRIMARY KEY)");
+        foreach (string folder in new[] { path, "images/默认资源/文档", "images/默认资源/音乐", "images/默认资源/视频" })
+        {
+            string key = folder == path ? "initial-pictures" : folder;
+            if (db.Run("SELECT 1 FROM KnownFolders WHERE Path=?",key) != null) continue;
+            string dir = LibraryRoot.Managed(root,folder);
+            if (!File.Exists(dir)) Directory.CreateDirectory(dir);
+            db.Run("INSERT OR IGNORE INTO KnownFolders VALUES(?)",key);
+        }
+    }
+
     internal string[] Folders(string? project)
     {
         if (project == null)
@@ -82,6 +98,7 @@ internal sealed partial class ResourceStore
         string path = Join(parent, name);
         if (project == null)
         {
+            if (LibraryRoot.Reserved(path)) throw new IOException("待整理目录仅供系统暂存。");
             var target = LibraryRoot.Managed(root, path);
             if (Directory.Exists(target)) throw new IOException("此目录已存在。");
             Directory.CreateDirectory(target);
@@ -102,8 +119,8 @@ internal sealed partial class ResourceStore
     }
 
     // A folder operation preserves its subtree. Project targets never write physical files.
-    internal void Transfer(string? sourceProject, string? targetProject, string source, string destination,
-        ImageResource? file, bool copy, string? rename = null)
+    internal (string Path, ImageResource? Image) Transfer(string? sourceProject, string? targetProject, string source, string destination,
+        ImageResource? file, bool copy, string? rename = null, ImageResource? replay = null)
     {
         CheckFolder(source);
         CheckFolder(destination);
@@ -119,6 +136,9 @@ internal sealed partial class ResourceStore
         string target = file == null ? Join(destination, rename ?? source.Split('/')[^1]) : destination;
         if (file == null && sourceProject == targetProject && Inside(destination, source))
             throw new IOException("不能将目录放入自身或子目录。");
+        if (targetProject == null && LibraryRoot.Reserved(target) ||
+            sourceProject == null && file == null && LibraryRoot.Reserved(source))
+            throw new IOException("待整理目录仅供系统暂存。");
         if (file == null && copy && sourceProject == targetProject && source.Equals(target, StringComparison.OrdinalIgnoreCase))
         {
             var folders = Folders(sourceProject).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -135,13 +155,15 @@ internal sealed partial class ResourceStore
             if (file != null && sourceProject == null &&
                 !string.Equals(Path.GetDirectoryName(file.RelativePath)?.Replace('\\','/'), source, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("源目录已改变，请刷新。");
+            ImageResource? result = null;
             if (targetProject != null)
                 TransferVirtual(db, targetProject, sourceProject, source, target, file, copy, rename);
             else if (file != null)
-                TransferFile(db, file, target, copy, rename, undo);
+                result = TransferFile(db, file, target, copy, rename, undo, replay);
             else TransferDirectory(db, source, target, copy, undo);
             if (targetProject == null && !copy) RetireUncheck(db, source, file?.Id);
             db.Run("COMMIT");
+            return (target,result);
         }
         catch
         {
@@ -206,6 +228,9 @@ internal sealed partial class ResourceStore
                 string next = target + folder[source.Length..];
                 Remember(db, pid, next);
                 TransferNotes(db, origin, pid, folder, next, copy);
+                EnsureDocuments(db);
+                db.Run("INSERT INTO DocumentLinks SELECT ?,?,Doc,Alias FROM DocumentLinks WHERE ProjectId=? AND Folder=?",pid,next,origin,folder);
+                if (!copy) db.Run("DELETE FROM DocumentLinks WHERE ProjectId=? AND Folder=?",origin,folder);
                 db.Run("INSERT INTO ProjectImages SELECT ?,ResourceId,?,Alias FROM ProjectImages WHERE ProjectId=? AND Folder=?",
                     pid, next, origin, folder);
                 if (copy) continue;
@@ -215,6 +240,8 @@ internal sealed partial class ResourceStore
         }
         else
         {
+            foreach (var doc in Documents(db,null).Where(d => Inside(d.Directory,source)))
+                db.Run("INSERT INTO DocumentLinks(ProjectId,Folder,Doc) VALUES(?,?,?)",pid,target + doc.Directory[source.Length..],doc.Id);
             foreach (string dir in Folders(null).Where(p => Inside(p, source))) Remember(db, pid, target + dir[source.Length..]);
             foreach (var item in GlobalItems(db, source))
                 Add(item.Id.ToString("N"), target + Path.GetDirectoryName(item.RelativePath)!.Replace('\\','/')[source.Length..], "");
@@ -241,7 +268,7 @@ internal sealed partial class ResourceStore
         return names;
     }
 
-    private void TransferFile(Sqlite db, ImageResource item, string folder, bool copy, string? rename, Stack<Action> undo)
+    private ImageResource TransferFile(Sqlite db, ImageResource item, string folder, bool copy, string? rename, Stack<Action> undo, ImageResource? replay = null)
     {
         string id = item.Id.ToString("N");
         if (db.Run("SELECT Path FROM Resources WHERE Id=?", id) != item.RelativePath)
@@ -264,6 +291,13 @@ internal sealed partial class ResourceStore
         if (copy) { id = Guid.NewGuid().ToString("N"); leaf = id + "-" + item.Checksum + item.Extension; }
         else if (rename != null)
             leaf = Path.GetFileNameWithoutExtension(leaf).Split('~')[0] + "~" + Path.GetFileNameWithoutExtension(name) + item.Extension;
+        if (replay != null)
+        {
+            if (copy || replay.Id != item.Id || replay.Checksum != item.Checksum || ActiveImage(db,item.Id) != item)
+                throw new IOException("图片内容或名称已变化。");
+            leaf = Path.GetFileName(replay.RelativePath);
+            name = replay.Name;
+        }
         string relative = Path.GetRelativePath(root, Path.Combine(dir, leaf));
         string next = LibraryRoot.ImageFile(root, relative);
         if (copy)
@@ -287,6 +321,7 @@ internal sealed partial class ResourceStore
             }
             db.Run("UPDATE Resources SET Path=?,Name=? WHERE Id=?", relative, name, id);
         }
+        return item with { Id = Guid.Parse(id), RelativePath = relative, Name = name };
     }
 
     private void TransferDirectory(Sqlite db, string source, string target, bool copy, Stack<Action> undo)
@@ -294,6 +329,7 @@ internal sealed partial class ResourceStore
         string old = LibraryRoot.Managed(root, source), next = LibraryRoot.Managed(root, target);
         if (Directory.Exists(next) || File.Exists(next)) throw new IOException("目标已有同名项目。");
         var items = GlobalItems(db, source);
+        var texts = Documents(db,null).Where(d => Inside(d.Directory,source)).ToList();
         if (!Directory.Exists(old)) throw new IOException("源文件夹不存在。");
         if (copy)
         {
@@ -305,11 +341,20 @@ internal sealed partial class ResourceStore
                 Directory.CreateDirectory(path);
                 undo.Push(() => Directory.Delete(path));
             }
+            foreach (var doc in texts)
+            {
+                string relative = target + doc.Relative[source.Length..];
+                string dest = DocumentPath(root,relative);
+                File.Copy(DocumentPath(root,doc.Relative),dest);
+                undo.Push(() => File.Delete(dest));
+                db.Run("INSERT INTO Documents(Id,Path) VALUES(?,?)",Guid.NewGuid().ToString("N"),relative);
+            }
             foreach (var file in items)
                 TransferFile(db, file, target + Path.GetDirectoryName(file.RelativePath)!.Replace('\\','/')[source.Length..], true, null, undo);
             return;
         }
         var indexed = items.Select(i => LibraryRoot.ImageFile(root, i.RelativePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var doc in texts) indexed.Add(DocumentPath(root,doc.Relative));
         var pending = new Stack<string>();
         pending.Push(old);
         while (pending.TryPop(out var current))
@@ -326,6 +371,8 @@ internal sealed partial class ResourceStore
         MovePins(db, "", source, target);
         Directory.Move(old, next);
         undo.Push(() => Directory.Move(next, old));
+        foreach (var doc in texts)
+            db.Run("UPDATE Documents SET Path=? WHERE Id=?",target + doc.Relative[source.Length..],doc.Id);
         foreach (var file in items)
             db.Run("UPDATE Resources SET Path=? WHERE Id=?", Path.GetRelativePath(root,
                 Path.Combine(next, Path.GetRelativePath(old, Path.Combine(root, file.RelativePath)))), file.Id.ToString("N"));

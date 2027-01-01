@@ -1,0 +1,163 @@
+<UserControl x:Class="ConceptCanvas.ResourceManagement.ResourcePageView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}"
+ Loaded="EnterPage" Unloaded="LeavePage">
+    <UserControl.Resources>
+        <Style TargetType="TreeViewItem" BasedOn="{StaticResource PanelTreeItem}"/>
+        <Style x:Key="BrowserIcon" TargetType="Button" BasedOn="{StaticResource PanelIconAction}">
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Viewbox Width="20" Height="20">
+                            <Path Width="16" Height="16" Data="{Binding}" StrokeThickness="1.25"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Viewbox>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel Margin="10,8">
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <DockPanel Height="38">
+            <Button x:Name="Back" Style="{StaticResource BrowserIcon}" Content="{StaticResource Icon.Back}" Click="GoBack" ToolTip="后退 (Alt+←)"/>
+            <Button x:Name="Forward" Style="{StaticResource BrowserIcon}" Content="{StaticResource Icon.Forward}" Click="GoForward" ToolTip="前进 (Alt+→)"/>
+            <Button x:Name="Up" Style="{StaticResource BrowserIcon}" Content="{StaticResource Icon.Up}" Click="GoUp" ToolTip="上一级 (Alt+↑)"/>
+            <Button x:Name="Refresh" Style="{StaticResource BrowserIcon}" Content="{StaticResource Icon.Refresh}" Click="RefreshPage" ToolTip="刷新 (F5)"/>
+            <Border CornerRadius="5" Background="{DynamicResource Brush.TopBarBackground}"
+                    BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="1" Margin="4,0,0,0">
+                <Grid>
+                    <Grid x:Name="Trail" Background="Transparent" ClipToBounds="True">
+                        <StackPanel x:Name="Crumbs" Orientation="Horizontal" Background="Transparent" HorizontalAlignment="Left"/>
+                    </Grid>
+                    <Button x:Name="ShortPath" Style="{StaticResource PanelAction}" Padding="2,0" Visibility="Collapsed"
+                            Click="EditShortPath" AutomationProperties.Name="编辑当前路径">
+                        <TextBlock x:Name="ShortName" TextTrimming="CharacterEllipsis"/>
+                    </Button>
+                    <TextBlock x:Name="SearchTitle" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Brush.TextPrimary}" Visibility="Collapsed"/>
+                    <TextBox x:Name="Address" Height="34" VerticalContentAlignment="Center" Style="{StaticResource PanelInput}" Visibility="Collapsed" Padding="4"
+                             AutomationProperties.Name="地址" KeyDown="AddressKey" LostKeyboardFocus="HideAddress"/>
+                </Grid>
+            </Border>
+        </DockPanel>
+            <Grid x:Name="SearchBar" Grid.Column="1" Height="38" Margin="4,0">
+                <TextBox x:Name="Search" Style="{StaticResource PanelInput}" Padding="30,2,32,2" VerticalContentAlignment="Center"
+                         AutomationProperties.Name="搜索当前目录及子目录"/>
+                <TextBlock Text="搜索" x:Name="Placeholder" IsHitTestVisible="False" VerticalAlignment="Center"
+                           Margin="31,0,30,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                <Path Data="{StaticResource Icon.ResourceSearch}" Width="16" Height="16" StrokeThickness="1.5"
+                      Stroke="{DynamicResource Brush.TextSecondary}" IsHitTestVisible="False" HorizontalAlignment="Left" Margin="9,0,0,0"/>
+                <Button x:Name="ClearSearch" HorizontalAlignment="Right" Visibility="Collapsed" ToolTip="清空搜索 (Esc)"
+                        Style="{StaticResource PanelIconAction}" Margin="0,0,4,0" Content="{StaticResource Icon.ResourceClear}"/>
+            </Grid>
+        </Grid>
+        <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Brush.TabStripBorder}" Padding="0,0,0,5" Margin="0,0,0,5">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="DetailsTool" Content="详细信息" Style="{StaticResource PanelAction}" Click="ToggleDetails"/>
+                <StackPanel Orientation="Horizontal" Height="40">
+                    <Button x:Name="NewTool" Content="＋ 新建 ▾" Style="{StaticResource PanelAction}" ToolTip="新建子库、Markdown 或纯文本文件"/>
+                    <Button x:Name="Import" Style="{StaticResource PanelAction}" Padding="6,0" Content="导入 ▾" ToolTip="导入文件、文件夹或查看导入历史" Click="ImportFiles"/>
+                    <StackPanel x:Name="EditTools" Orientation="Horizontal"/>
+                    <Button x:Name="SortAction" Style="{StaticResource PanelAction}" Content="排序 ▾" ToolTip="选择排序依据" Click="SortMenu"/>
+                    <Button x:Name="ViewAction" Style="{StaticResource PanelAction}" Content="查看 ▾" ToolTip="选择显示方式和窗格" Click="ViewMenu"/>
+                    <Button x:Name="FilterTool" Content="筛选 ▾" Width="62" Padding="5,0" ToolTip="筛选" AutomationProperties.Name="筛选" Style="{StaticResource PanelAction}" Click="FilterMenu"/>
+                    <Button x:Name="SearchOptions" Visibility="Collapsed" Style="{StaticResource PanelAction}" Content="搜索选项 ▾" Click="ChooseScope"/>
+                    <Button x:Name="ExitSearch" Visibility="Collapsed" Style="{StaticResource PanelAction}" Content="关闭搜索" Click="EndSearch"/>
+                    <Button x:Name="MoreActions" Style="{StaticResource PanelAction}" Content="•••" FontWeight="Bold" FontSize="15" Width="38" Padding="0" ToolTip="更多操作" Click="MoreMenu"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <DockPanel x:Name="PageStatus" DockPanel.Dock="Bottom" Margin="6,0" VerticalAlignment="Center">
+            <Button x:Name="SmallDetails" DockPanel.Dock="Right" Style="{StaticResource PanelAction}" Content="详情" Padding="6,0" Click="ToggleDetails"/>
+            <TextBlock x:Name="Count" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextSecondary}"/>
+            <TextBlock x:Name="Status" Margin="14,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource Brush.TextSecondary}"/>
+        </DockPanel>
+        <Grid ClipToBounds="True">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="TreeWidth" Width="0"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="InspectorWidth" Width="0"/>
+            </Grid.ColumnDefinitions>
+            <TreeView x:Name="Tree" Background="{DynamicResource Brush.WorkspaceBackground}" BorderThickness="0" Padding="0,5"
+                      Foreground="{DynamicResource Brush.TextPrimary}" SelectedItemChanged="TreeChanged">
+                <TreeView.Template>
+                    <ControlTemplate TargetType="TreeView">
+                        <ScrollViewer x:Name="DirectoryScroll" CanContentScroll="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                                      Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                      Template="{StaticResource NavigationScrollTemplate}" Focusable="False" FocusVisualStyle="{x:Null}">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </TreeView.Template>
+            </TreeView>
+            <GridSplitter x:Name="Divider" Width="3" HorizontalAlignment="Right" Background="{DynamicResource Brush.TabStripBorder}"
+                          ResizeBehavior="CurrentAndNext" ResizeDirection="Columns"/>
+            <Grid x:Name="BrowserContent" Grid.Column="1" Margin="3,0,0,0">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel x:Name="Overview" Visibility="Collapsed" Margin="12,1,4,3">
+                    <Button x:Name="QuickToggle" HorizontalAlignment="Left" Style="{StaticResource PanelAction}" FontWeight="SemiBold" Content="⌄  快速访问" Click="ToggleQuick"/>
+                    <ScrollViewer x:Name="QuickScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Template="{StaticResource VerticalScrollTemplate}">
+                        <WrapPanel x:Name="Places" Margin="4,4,0,9"/>
+                    </ScrollViewer>
+                    <WrapPanel x:Name="Feeds" Margin="0,5,0,4"/>
+                    <TextBlock x:Name="FeedHint" Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" Margin="6,4,0,6"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" Template="{StaticResource VerticalScrollTemplate}" x:Name="Scroll" Focusable="False" IsTabStop="False" FocusVisualStyle="{x:Null}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                              ScrollChanged="Scrolled" Background="Transparent">
+                    <Canvas x:Name="Cards" Background="Transparent" Focusable="True" FocusVisualStyle="{x:Null}" ClipToBounds="True"/>
+                </ScrollViewer>
+                <TextBlock Grid.Row="1" x:Name="Empty" Margin="12,28" TextWrapping="Wrap" HorizontalAlignment="Center"
+                           VerticalAlignment="Top" IsHitTestVisible="False" Foreground="{DynamicResource Brush.TextSecondary}"/>
+            </Grid>
+            <ContentControl x:Name="ArchiveHost" Grid.Column="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            <Border x:Name="Inspector" Grid.Column="2" Background="{DynamicResource Brush.WorkspaceBackground}"
+                    BorderBrush="{DynamicResource Brush.TabStripBorder}" BorderThickness="1,0,0,0" Padding="10,0,5,0" Visibility="Collapsed">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PanelAction}" Content="×" ToolTip="关闭窗格" Click="CloseInspector"/>
+                        <TextBlock x:Name="InspectorTitle" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top" x:Name="TagPane" Visibility="Collapsed">
+                        <TextBlock DockPanel.Dock="Top" Text="搜索标签" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                        <TextBox DockPanel.Dock="Top" x:Name="TagQuery" Margin="0,5,0,8" Padding="5" Style="{StaticResource PanelInput}"
+                                 TextChanged="FilterTags"/>
+                        <TextBlock x:Name="TagHint" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                        <TreeView x:Name="TagTree" Background="Transparent" BorderThickness="0" Margin="0,8,0,0"/>
+                    </DockPanel>
+                    <Button x:Name="SaveDetails" ToolTip="星号表示有未保存的修改。草稿仅在本次运行中保留。" DockPanel.Dock="Bottom" Content="保存属性" Click="SaveAnnotation"
+                            Style="{StaticResource PrimaryAction}" Margin="0,8" Visibility="Collapsed"/>
+                    <ScrollViewer Template="{StaticResource VerticalScrollTemplate}" x:Name="DetailPane" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="DetailTitle" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="FolderSummary" Margin="0,12,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                            <StackPanel x:Name="DetailBody">
+                                <Image x:Name="Photo" Height="116" Margin="0,8" Stretch="Uniform"/>
+                                <TextBlock x:Name="FileInfoText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                                <TextBlock x:Name="Inherited" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <TextBlock x:Name="TagLabel" Margin="0,10,0,4"/>
+                                <TextBox x:Name="TagsInput" TextChanged="EditFields" Style="{StaticResource PanelInput}" Padding="5" TextWrapping="Wrap" MaxLength="2048"/>
+                                <TextBlock Text="用逗号分隔，如 人物/主角，白塔" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,8"
+                                           Foreground="{DynamicResource Brush.TextSecondary}"/>
+                                <TextBlock x:Name="NoteLabel" Margin="0,0,0,4"/>
+                                <TextBox x:Name="NotesInput" TextChanged="EditFields" Style="{StaticResource PanelInput}" Padding="5" AcceptsReturn="True"
+                                         MinHeight="60" MaxHeight="160" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" MaxLength="8000"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+            <GridSplitter x:Name="DetailGrip" Grid.Column="2" Width="3" HorizontalAlignment="Left" Visibility="Collapsed"
+                          Background="{DynamicResource Brush.TabStripBorder}" ResizeBehavior="PreviousAndCurrent" ResizeDirection="Columns"/>
+        </Grid>
+    </DockPanel>
+</UserControl>

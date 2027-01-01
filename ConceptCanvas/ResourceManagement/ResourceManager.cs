@@ -40,13 +40,11 @@ internal sealed partial class ResourceManager
     internal string Root { get; }
     internal ResourceStore Store { get; }
     internal ImageCache Cache { get; }
-    private readonly string _images;
     private readonly object _importGate = new();
 
     internal ResourceManager(string root)
     {
         Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        _images = Path.Combine(Root, "images");
         Store = new ResourceStore(Root);
         Cache = new ImageCache(Load);
     }
@@ -59,11 +57,12 @@ internal sealed partial class ResourceManager
         lock (_importGate)
         {
             if (!Supports(source)) throw new InvalidDataException("支持 PNG、JPEG 和 BMP。");
-            using var input = Open(source);
+            using var input = OpenImage(source);
             var inspected = Inspect(input, Guid.NewGuid(), Path.GetFileName(source));
             if (directory != null)
             {
                 directory = directory.Replace('/', Path.DirectorySeparatorChar);
+                if (LibraryRoot.Reserved(directory)) throw new IOException("待整理目录仅供系统暂存。");
                 LibraryRoot.Managed(Root, directory);
                 inspected = inspected with { RelativePath = Path.Combine(directory, Path.GetFileName(inspected.RelativePath)) };
             }
@@ -90,7 +89,13 @@ internal sealed partial class ResourceManager
         }
     });
 
-    private static FileStream Open(string path)
+    internal void VerifyExisting(ImageResource image)
+    {
+        using var file = OpenImage(LibraryRoot.ImageFile(Root, image.RelativePath));
+        if (Digest(file) != image.Checksum) throw new IOException("复用目标校验失败。");
+    }
+
+    internal static FileStream OpenImage(string path)
     {
         var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (stream.Length is > 0 and <= MaxBytes) return stream;
@@ -146,16 +151,16 @@ internal sealed partial class ResourceManager
             throw new FileNotFoundException("图片已移入资源回收站，恢复原图后可重新显示。");
         id = known?.Id ?? id;
         string? relative = known?.RelativePath;
-        if ((relative == null || !File.Exists(LibraryRoot.ImageFile(Root, relative))) && Directory.Exists(_images))
+        if ((relative == null || !File.Exists(LibraryRoot.ImageFile(Root, relative))) && Directory.Exists(Root))
         {
             // Old names encode the first 128 hash bits. New names carry the full independent id.
             string prefix = id.ToString("N");
-            var matches = Directory.EnumerateFiles(_images, prefix + "*", LibraryRoot.Subtree).Where(Supports)
+            var matches = LibraryRoot.ImageFiles(Root, prefix + "*").Where(Supports)
                 .Where(path => Path.GetFileNameWithoutExtension(path).Split('~')[0].Length is 64 or 97).Take(2).ToArray();
-            if (matches.Length == 1) relative = Path.GetRelativePath(Root, matches[0]);
+            if (matches.Length == 1) relative = LibraryRoot.RelativeFile(Root, matches[0]);
         }
         if (relative == null) throw new FileNotFoundException("找不到图片资源。");
-        using var input = Open(LibraryRoot.ImageFile(Root, relative));
+        using var input = OpenImage(LibraryRoot.ImageFile(Root, relative));
         var image = Inspect(input, id, known?.Name ?? "");
         if (!MatchesImageName(image, relative) || (known != null && image.Checksum != known.Checksum))
             throw new InvalidDataException("图片资源校验失败。");
@@ -171,6 +176,13 @@ internal sealed partial class ResourceManager
             catch (IOException) { /* A verified file can still be displayed with a read-only index. */ }
         }
         return bitmap;
+    }
+
+    internal static ImageResource InspectImport(Stream input,string name)
+    {
+        var incoming = Inspect(input,Guid.NewGuid(),name);
+        Decode(input,incoming,128);
+        return incoming;
     }
 
     private static BitmapSource Decode(Stream input, ImageResource image, int size)

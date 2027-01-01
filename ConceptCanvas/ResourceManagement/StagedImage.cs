@@ -10,9 +10,10 @@ internal sealed class StagedImage : IDisposable
 
     private StagedImage(string temporary) => _temporary = temporary;
 
-    internal static StagedImage Write(string root, Stream input)
+    internal static StagedImage Write(string root, Stream input, CancellationToken token = default, ManualResetEventSlim? pause = null)
     {
         string path = LibraryRoot.Managed(root, $"images/{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var staged = new StagedImage(path);
         var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
@@ -20,7 +21,14 @@ internal sealed class StagedImage : IDisposable
             using (output)
             {
                 input.Position = 0;
-                input.CopyTo(output);
+                byte[] buffer = new byte[81920];
+                int n;
+                while ((n = input.Read(buffer)) > 0)
+                {
+                    pause?.Wait(token);
+                    token.ThrowIfCancellationRequested();
+                    output.Write(buffer,0,n);
+                }
                 output.Flush(true);
             }
             return staged;

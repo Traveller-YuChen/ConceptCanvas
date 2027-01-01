@@ -1,0 +1,6 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.RecycleWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="资源回收站"
+ Width="820" Height="550" MinWidth="510" MinHeight="380" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+</Window>

@@ -21,6 +21,7 @@ internal sealed class ResourceCatalog
 {
     internal Dictionary<(Guid Id, string? Folder), Annotation> Notes { get; } = [];
     internal HashSet<(bool Project, string Path)> Pins { get; } = [];
+    internal Dictionary<Guid, (int Canvases, int Uses)> Usage { get; } = [];
     internal List<Guid> Recent { get; } = [];
     internal Annotation Get(Guid id, string? folder) => Notes.GetValueOrDefault((id, folder), Annotation.Empty);
 
@@ -58,6 +59,8 @@ internal sealed partial class ResourceStore
         db.Query("SELECT Scope,Path FROM PinnedFolders WHERE Scope='' OR Scope=?", col =>
             result.Pins.Add((col(0) != "", col(1))), scope);
         db.Query("SELECT Id FROM RecentImages ORDER BY rowid DESC LIMIT 24", col => result.Recent.Add(Guid.Parse(col(0))));
+        db.Query("SELECT ResourceId,COUNT(DISTINCT CanvasId),COUNT(*) FROM Refs GROUP BY ResourceId",
+            c => { if (Guid.TryParse(c(0),out var id)) result.Usage[id] = (int.Parse(c(1)), int.Parse(c(2))); });
         return result;
     }
 
@@ -104,9 +107,10 @@ internal sealed partial class ResourceStore
         using var db = Open();
         string id = image.Id.ToString("N");
         var canvas = db.Run("SELECT COUNT(DISTINCT CanvasId) FROM Refs WHERE ResourceId=?", id);
+        var uses = db.Run("SELECT COUNT(*) FROM Refs WHERE ResourceId=?", id);
         var links = db.Run("SELECT COUNT(*) FROM ProjectImages WHERE ResourceId=?", id);
         string file = info.Exists ? $"{info.Length:N0} 字节  ·  {info.LastWriteTime:yyyy-MM-dd HH:mm}" : "文件缺失";
-        return $"{image.Extension.TrimStart('.').ToUpperInvariant()}  ·  {image.Width} × {image.Height}\n{file}\n已知引用  ·  {canvas} 个画布，{links} 处项目引用";
+        return $"{image.Extension.TrimStart('.').ToUpperInvariant()}  ·  {image.Width} × {image.Height}\n{file}\n已知引用  ·  {canvas} 个画布 / {uses} 次放置，{links} 处项目引用";
     }
 
     private static void TransferNotes(Sqlite db, string pid, string destinationId, string source, string next, bool copy, string? id = null)

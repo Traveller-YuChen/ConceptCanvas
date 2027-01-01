@@ -1,0 +1,19 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.FolderConflictWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="同名目录" Width="470" SizeToContent="Height" ResizeMode="NoResize"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <StackPanel Margin="22">
+        <TextBlock Text="目标位置已有同名目录" FontSize="17" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Destination" Margin="0,12,0,8" TextWrapping="Wrap"/>
+        <TextBlock Text="合并后，同名文件仍按文件冲突规则处理。跳过会忽略整个分支。"
+                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+        <CheckBox x:Name="Repeat" Style="{StaticResource PanelCheck}" Foreground="{DynamicResource Brush.TextPrimary}" Content="本批后续同名目录执行相同操作" Margin="0,12,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+            <Button Content="合并" Click="Merge" Style="{StaticResource PanelAction}"/>
+            <Button Content="自动重命名" Click="Rename" Style="{StaticResource PanelAction}" Margin="10,0"/>
+            <Button Content="跳过" Click="Skip" Style="{StaticResource PanelAction}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

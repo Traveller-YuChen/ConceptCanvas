@@ -1,0 +1,23 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.ProjectReferenceWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="项目引用" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <StackPanel Margin="22">
+        <TextBlock x:Name="ImageName" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="项目目录" Margin="0,18,0,6"/>
+        <ComboBox x:Name="Destination" MinHeight="32" Style="{StaticResource PanelCombo}"/>
+        <StackPanel x:Name="CustomFolder" Margin="0,8,0,0">
+            <TextBlock Text="下级路径（可选，可新建，例如 人物/主角）" Margin="0,0,0,5"/>
+            <TextBox x:Name="Subfolder" Style="{StaticResource PanelInput}" Padding="6"/>
+        </StackPanel>
+        <TextBlock Text="项目别名（可选）" Margin="0,14,0,6"/>
+        <TextBox x:Name="Alias" Style="{StaticResource PanelInput}" Padding="6"/>
+        <TextBlock x:Name="Error" TextWrapping="Wrap" Margin="0,10,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="取消" IsCancel="True" Style="{StaticResource PanelAction}" Margin="0,0,10,0"/>
+            <Button Content="保存引用" IsDefault="True" Click="Save" Style="{StaticResource PrimaryAction}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

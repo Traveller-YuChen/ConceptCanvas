@@ -11,4 +11,11 @@
     <Geometry x:Key="Icon.Home">M2,8 L8,2 14,8 M4,7 V14 H7 V10 H9 V14 H12 V7</Geometry>
     <Geometry x:Key="Icon.Next">M6,4 L10,8 6,12</Geometry>
     <Geometry x:Key="Icon.Edit">M3,13 L4,9 11,2 14,5 7,12 Z M9,4 L12,7</Geometry>
+    <Geometry x:Key="Icon.ResourceSearch">M11,6.5 A4.5,4.5 0 1 1 2,6.5 A4.5,4.5 0 1 1 11,6.5 M10,10 L14,14</Geometry>
+    <Geometry x:Key="Icon.ResourceClear">M4,4 L12,12 M12,4 L4,12</Geometry>
+    <Geometry x:Key="Icon.ResourceCut">M6,11.5 A2,2 0 1 1 2,11.5 A2,2 0 1 1 6,11.5 M14,11.5 A2,2 0 1 1 10,11.5 A2,2 0 1 1 14,11.5 M5.5,10 L13,2 M10.5,10 L3,2</Geometry>
+    <Geometry x:Key="Icon.ResourceCopy">M5.5,5.5 H14 V14 H5.5 Z M3,11 H2 V2 H11 V3</Geometry>
+    <Geometry x:Key="Icon.ResourcePaste">M5,3 H3 V14 H13 V3 H11 M6,2 H10 V5 H6 Z M6,8 H10 M6,11 H9</Geometry>
+    <Geometry x:Key="Icon.ResourceRename">M6,2 H10 M8,2 V14 M6,14 H10 M5,5 H2 V11 H5 M11,5 H14 V11 H11</Geometry>
+    <Geometry x:Key="Icon.ResourceDelete">M2,4 H14 M6,4 V2 H10 V4 M4,4 L5,14 H11 L12,4 M7,7 V11 M9,7 V11</Geometry>
 </ResourceDictionary>

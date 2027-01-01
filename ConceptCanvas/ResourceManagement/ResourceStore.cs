@@ -5,12 +5,12 @@ namespace ConceptCanvas.ResourceManagement;
 
 internal sealed partial class ResourceStore(string root)
 {
-    private readonly string _path = Path.Combine(root, "resources.db");
+    private readonly string _path = LibraryRoot.Index(root);
 
     private Sqlite Open()
     {
         LibraryRoot.Check(root);
-        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var db = new Sqlite(_path);
         try
         {
@@ -76,14 +76,22 @@ internal sealed partial class ResourceStore(string root)
         db.Run("COMMIT");
     }
 
-    internal void Unlink(string project, Guid resource, string folder)
+    internal void Unlink(string project, Guid resource, string folder) => UnlinkMany(project,[(resource,folder)]);
+
+    internal void UnlinkImages(string project,ImageResource[] images) =>
+        UnlinkMany(project,images.Select(i => (i.Id,i.Folder)));
+
+    private void UnlinkMany(string project,IEnumerable<(Guid,string)> links)
     {
         using var db = Open();
         db.Run("BEGIN IMMEDIATE");
         EnsureCatalog(db);
         var pid = ProjectId(db, project);
-        db.Run("DELETE FROM Annotations WHERE Scope=? AND Id=? AND Folder=?", pid, resource.ToString("N"), folder);
-        db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND ResourceId=? AND Folder=?", pid, resource.ToString("N"), folder);
+        foreach (var (resource,folder) in links)
+        {
+            db.Run("DELETE FROM Annotations WHERE Scope=? AND Id=? AND Folder=?", pid, resource.ToString("N"), folder);
+            db.Run("DELETE FROM ProjectImages WHERE ProjectId=? AND ResourceId=? AND Folder=?", pid, resource.ToString("N"), folder);
+        }
         db.Run("COMMIT");
     }
 

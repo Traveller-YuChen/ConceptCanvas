@@ -1,0 +1,43 @@
+<Window x:Class="ConceptCanvas.ResourceManagement.BatchImportWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="导入资源" Width="600" MaxHeight="740" SizeToContent="Height" ResizeMode="NoResize"
+ WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+ Background="{DynamicResource Brush.WorkspaceBackground}" Foreground="{DynamicResource Brush.TextPrimary}">
+    <ScrollViewer Template="{StaticResource VerticalScrollTemplate}" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="22">
+        <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <StackPanel x:Name="Sources" Visibility="Collapsed">
+            <WrapPanel Margin="0,8">
+                <Button Content="添加文件…" Style="{StaticResource PanelAction}" Click="AddFiles"/>
+                <Button Content="添加文件夹…" Style="{StaticResource PanelAction}" Click="AddDirectories"/>
+                <Button Content="移除所选" Style="{StaticResource PanelAction}" Click="RemovePaths"/>
+            </WrapPanel>
+            <ListBox x:Name="Paths" MaxHeight="104" MinHeight="48" SelectionMode="Extended"/>
+            <TextBlock x:Name="ReferenceLabel" Text="项目引用位置" Margin="0,8,0,4"/>
+            <ComboBox x:Name="References" Style="{StaticResource PanelCombo}"/>
+        </StackPanel>
+        <TextBlock x:Name="Destination" TextWrapping="Wrap" Margin="0,12,0,5"/>
+        <ComboBox Style="{StaticResource PanelCombo}" x:Name="Directories" MinHeight="30" AutomationProperties.Name="全局存储位置"/>
+        <CheckBox Style="{StaticResource PanelCheck}" x:Name="Flatten" Content="展平目录结构" Foreground="{DynamicResource Brush.TextPrimary}" Margin="0,14"/>
+        <StackPanel x:Name="Options" Visibility="Collapsed" Margin="0,8">
+            <CheckBox x:Name="TopOnly" Content="仅导入当前层级" Style="{StaticResource PanelCheck}" Foreground="{DynamicResource Brush.TextPrimary}"/>
+            <TextBlock Text="文件类型（不勾选则全部导入）" Margin="0,10,0,4"/>
+            <WrapPanel x:Name="Kinds"/>
+            <TextBlock Text="同名目录" Margin="0,8,0,3"/>
+            <ComboBox x:Name="Folders" Style="{StaticResource PanelCombo}"/>
+            <TextBlock Text="同名文件" Margin="0,8,0,3"/>
+            <ComboBox x:Name="Names" Style="{StaticResource PanelCombo}"/>
+            <TextBlock Text="内容重复" Margin="0,8,0,3"/>
+            <ComboBox x:Name="Copies" Style="{StaticResource PanelCombo}"/>
+        </StackPanel>
+        <TextBlock x:Name="Progress" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+        <ProgressBar x:Name="Bar" IsIndeterminate="True" Height="4" Visibility="Collapsed" Margin="0,12,0,0"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button x:Name="PauseTask" Content="暂停" Visibility="Collapsed" Click="TogglePause" Style="{StaticResource PanelAction}" Margin="0,0,8,0"/>
+            <Button x:Name="Stop" Click="Cancel" Content="取消" Style="{StaticResource PanelAction}" Margin="0,0,8,0"/>
+            <Button x:Name="Start" Click="Begin" Content="开始导入" Style="{StaticResource PrimaryAction}"/>
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
+</Window>

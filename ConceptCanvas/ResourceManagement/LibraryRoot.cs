@@ -25,15 +25,52 @@ internal static class LibraryRoot
     }
 
     internal static string Choose(string legacy, string application) =>
-        File.Exists(Path.Combine(legacy, "resources.db")) || Directory.Exists(Path.Combine(legacy, "images"))
+        File.Exists(Index(legacy)) || Directory.Exists(Path.Combine(legacy, "images"))
             ? legacy : Path.Combine(application, "Resource");
+
+    // Existing libraries keep their disk layout. Indexed paths stay stable across both layouts.
+    internal static string Metadata(string root)
+    {
+        string folder = Path.Combine(root,".conceptcanvas");
+        if (!File.Exists(Path.Combine(root,"resources.db"))) return folder;
+        if (File.Exists(Path.Combine(folder,"resources.db"))) throw new IOException("检测到两个资源索引，请检查资源库位置。");
+        return root;
+    }
+
+    internal static string Index(string root) => Path.Combine(Metadata(root),"resources.db");
+    internal static string Bin(string root) => Path.Combine(Metadata(root),"RecycleBin");
+    internal static string Staging(string root) => Metadata(root) == root
+        ? Path.Combine(root,"images","Uncheck") : Path.Combine(Metadata(root),"Uncheck");
+    internal static bool Reserved(string path) =>
+        path.Replace('\\','/').Equals("images/Uncheck",StringComparison.OrdinalIgnoreCase) ||
+        path.Replace('\\','/').StartsWith("images/Uncheck/",StringComparison.OrdinalIgnoreCase);
+
+    internal static string RelativeFile(string root,string full)
+    {
+        string relative = Path.GetRelativePath(Staging(root),full);
+        return relative.StartsWith(".." + Path.DirectorySeparatorChar) || Path.IsPathRooted(relative) || relative == ".."
+            ? Path.GetRelativePath(root,full) : Path.Combine("images","Uncheck",relative);
+    }
+
+    internal static IEnumerable<string> ImageFiles(string root,string pattern)
+    {
+        Check(root);
+        string images = Path.Combine(root,"images");
+        if (Directory.Exists(images))
+            foreach (string path in Directory.EnumerateFiles(images,pattern,Subtree)) yield return path;
+        if (Metadata(root) != root && Directory.Exists(Staging(root)))
+            foreach (string path in Directory.EnumerateFiles(Staging(root),pattern,Subtree)) yield return path;
+    }
 
     internal static void Check(string root)
     {
         // Do not follow junctions or symbolic links in managed paths, including SQLite side files.
         for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent) RejectLink(dir.FullName);
-        foreach (var name in new[] { "images", "RecycleBin", "resources.db", "resources.db-journal", "resources.db-wal", "resources.db-shm" })
-            RejectLink(Path.Combine(root, name));
+        RejectLink(Path.Combine(root,".conceptcanvas"));
+        RejectLink(Path.Combine(root,"images"));
+        RejectLink(Staging(root));
+        foreach (var name in new[] { "RecycleBin", "resources.db", "resources.db-journal", "resources.db-wal", "resources.db-shm" })
+            RejectLink(Path.Combine(Metadata(root), name));
     }
 
     internal static void RejectLink(string path)
@@ -63,8 +100,9 @@ internal static class LibraryRoot
         Check(root);
         string[] parts = relative.Split('/', '\\');
         if (parts[0] != "images") throw new IOException("路径超出图片库。");
-        string path = root;
-        foreach (string part in parts)
+        bool staging = Reserved(relative);
+        string path = staging ? Staging(root) : root;
+        foreach (string part in parts.Skip(staging ? 2 : 0))
         {
             ValidateName(part);
             path = Path.Combine(path, part);
@@ -79,7 +117,7 @@ internal static class LibraryRoot
         ValidateName(leaf);
         if (!ResourceManager.Supports(leaf) || !Guid.TryParseExact(Path.GetFileNameWithoutExtension(leaf), "N", out _))
             throw new IOException("回收站文件名无效。");
-        string path = Path.Combine(root, "RecycleBin", leaf);
+        string path = Path.Combine(Bin(root), leaf);
         RejectLink(path);
         return path;
     }
@@ -100,7 +138,7 @@ internal static class LibraryRoot
         Check(path);
         if (Directory.EnumerateFileSystemEntries(path).Any())
         {
-            var index = Path.Combine(path, "resources.db");
+            var index = Index(path);
             if (!File.Exists(index)) throw new IOException("请选择空目录或已有的资源库。");
             using var db = new Sqlite(index);
             db.Run("SELECT Id, Kind, Path, Checksum FROM Resources LIMIT 1");

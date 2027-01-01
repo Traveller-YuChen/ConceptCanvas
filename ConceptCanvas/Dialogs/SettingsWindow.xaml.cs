@@ -13,15 +13,11 @@ namespace ConceptCanvas.Dialogs
             InitializeComponent();
             DataContext = targetTabStrip;
             var prefs = BrowserPreferences.Current;
+            LoadBrowse(prefs);
             Independent.SelectedIndex = Math.Clamp(prefs.DuplicateMode, 0, 3);
             WarnCrossLibraryCut.IsChecked = prefs.WarnCrossLibraryCut;
-            GlobalContent.IsChecked = prefs.GlobalContent;
-            GlobalDeep.IsChecked = prefs.GlobalDeep;
-            ProjectContent.IsChecked = prefs.ProjectContent;
-            ProjectDeep.IsChecked = prefs.ProjectDeep;
             Independent.SelectionChanged += SaveImportSettings;
-            foreach (var option in new[] { GlobalContent, GlobalDeep, ProjectContent, ProjectDeep, WarnCrossLibraryCut })
-                option.Click += SaveImportSettings;
+            WarnCrossLibraryCut.Click += SaveImportSettings;
             PickLibrary.IsEnabled = !LibraryRoot.Overridden;
             LibraryPath.Text = (LibraryRoot.Overridden ? "环境变量指定 " : "") + LibraryRoot.Resolve();
             Loaded += (_, _) =>
@@ -29,6 +25,44 @@ namespace ConceptCanvas.Dialogs
                 WorkspaceOptions.DataContext = Owner;
                 if (Owner is Shell.MainWindow host) CapacityInput.Text = host.HistoryCapacity.ToString();
             };
+        }
+
+        private void LoadBrowse(BrowserPreferences prefs)
+        {
+            FolderLimit.Text = prefs.RecentLimit.ToString();
+            FolderMode.SelectedIndex = prefs.PromptFolderConflict ? 1 : 0;
+            FolderAction.SelectedIndex = (int)prefs.SilentFolderChoice;
+            RoutePictures.IsChecked = prefs.RouteProjectPictures;
+            PicturePath.Text = prefs.PictureFolder[7..];
+            RouteRules.Text = prefs.Routes;
+            TypeRules.Text = prefs.Types;
+        }
+
+        private void ResetBrowse(object sender, RoutedEventArgs e)
+        {
+            LoadBrowse(new());
+            SaveBrowse(sender,e);
+        }
+
+        private void SaveBrowse(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (!int.TryParse(FolderLimit.Text,out int limit) || limit < 0)
+                    throw new ArgumentException("最近访问数量应为非负整数。");
+                BrowserPreferences.Groups(TypeRules.Text);
+                string folder = PicturePath.Text.Trim().Replace('\\','/');
+                foreach (string name in folder.Split('/')) LibraryRoot.ValidateName(name);
+                if (ResourcePageView.Reserved("images/" + folder)) throw new ArgumentException("待整理目录由系统管理。");
+                var next = BrowserPreferences.Current with { Routes = RouteRules.Text, RecentLimit = limit, Types = TypeRules.Text,
+                    PromptFolderConflict = FolderMode.SelectedIndex == 1,
+                    SilentFolderChoice = (FolderChoice)FolderAction.SelectedIndex, RouteProjectPictures = RoutePictures.IsChecked == true,
+                    PictureFolder = "images/" + folder, RecentPaths = limit == 0 ? [] : BrowserPreferences.Current.RecentPaths };
+                next.Destinations();
+                BrowserPreferences.Save(next);
+                BrowseResult.Text = "已保存";
+            }
+            catch (Exception ex) { MessageBox.Show(this,ex.Message,"浏览设置"); }
         }
 
         private void ApplyCapacity(object sender, RoutedEventArgs e)
@@ -56,8 +90,7 @@ namespace ConceptCanvas.Dialogs
                 {
                     DuplicateMode = Independent.SelectedIndex,
                     WarnCrossLibraryCut = WarnCrossLibraryCut.IsChecked == true,
-                    GlobalContent = GlobalContent.IsChecked == true, GlobalDeep = GlobalDeep.IsChecked == true,
-                    ProjectContent = ProjectContent.IsChecked == true, ProjectDeep = ProjectDeep.IsChecked == true
+                    GlobalContent = false, GlobalDeep = false, ProjectContent = false, ProjectDeep = false
                 });
             }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存设置失败"); }

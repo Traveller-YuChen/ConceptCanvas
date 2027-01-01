@@ -319,20 +319,39 @@
                 <StackPanel Margin="16,12">
                     <Button x:Name="Maintenance" Content="定时任务与执行历史…" Style="{StaticResource PanelAction}"
                             Click="OpenMaintenance" HorizontalAlignment="Left" Margin="0,0,0,14"/>
-                    <TextBlock Text="图片导入 · 内容重复时" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBlock Text="导入 · 内容重复时" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <ComboBox Style="{StaticResource PanelCombo}" x:Name="Independent" Margin="0,8,0,12" MinHeight="28" AutomationProperties.Name="内容重复处理">
                         <ComboBoxItem Content="静默记录，保留独立副本"/>
                         <ComboBoxItem Content="逐项询问"/>
-                        <ComboBoxItem Content="自动复用唯一匹配项，多候选时保留副本"/>
-                        <ComboBoxItem Content="关闭额外检测，仍检查唯一性"/>
+                        <ComboBoxItem Content="项目自动复用唯一匹配项，其他情况保留副本"/>
+                        <ComboBoxItem Content="关闭额外检测，仍检查同名"/>
                     </ComboBox>
-                    <TextBlock Text="唯一性 · 默认按当前目录内的文件名检查" Foreground="{DynamicResource Brush.TextSecondary}"/>
-                    <UniformGrid Columns="2" Margin="0,8,0,0">
-                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="GlobalContent" Content="全局库按内容唯一" Foreground="{DynamicResource Brush.TextPrimary}"/>
-                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="GlobalDeep" Content="全局库包含下级" Foreground="{DynamicResource Brush.TextPrimary}"/>
-                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectContent" Content="项目库按内容唯一" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
-                        <CheckBox Style="{StaticResource PanelCheck}" x:Name="ProjectDeep" Content="项目库包含下级" Margin="0,8,0,0" Foreground="{DynamicResource Brush.TextPrimary}"/>
-                    </UniformGrid>
+                    <TextBlock Text="仅检查当前目录的同名文件。跨目录复用仅适用于项目引用。" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBlock Text="浏览与分类" FontSize="16" FontWeight="SemiBold" Margin="0,18,0,8" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBlock Text="最近访问文件夹数（0 表示关闭，固定项不占名额）" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBox x:Name="FolderLimit" Style="{StaticResource PanelInput}" Margin="0,4,0,8"/>
+                    <TextBlock Text="同名目录处理模式" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <ComboBox x:Name="FolderMode" Style="{StaticResource PanelCombo}" Margin="0,4,0,8">
+                        <ComboBoxItem Content="静默" Tag="True"/><ComboBoxItem Content="提醒" Tag="False"/>
+                    </ComboBox>
+                    <TextBlock Text="静默处理方式" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <ComboBox x:Name="FolderAction" Style="{StaticResource PanelCombo}" Margin="0,4,0,8"
+                              IsEnabled="{Binding ElementName=FolderMode,Path=SelectedItem.Tag,FallbackValue=False}">
+                        <ComboBoxItem Content="合并"/><ComboBoxItem Content="自动重命名"/><ComboBoxItem Content="跳过"/>
+                    </ComboBox>
+                    <CheckBox x:Name="RoutePictures" Style="{StaticResource PanelCheck}" Margin="0,4,0,8"
+                              Foreground="{DynamicResource Brush.TextPrimary}" Content="从主页或项目导入图片时使用下方目录"/>
+                    <TextBlock Text="图片默认目录（相对于全局资源库）" Foreground="{DynamicResource Brush.TextPrimary}"/>
+                    <TextBox x:Name="PicturePath" Style="{StaticResource PanelInput}" Margin="0,4,0,8"/>
+                    <TextBlock Text="其他定向规则（每行 类型=目录，例如 文档=默认资源/文档）。未匹配或目录失效时进入待整理。" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    <TextBox x:Name="RouteRules" Style="{StaticResource PanelInput}" Height="56" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,4,0,8"/>
+                    <TextBlock Text="筛选类型（每行一类，例如 图片=png,jpg,jpeg,bmp）" Foreground="{DynamicResource Brush.TextPrimary}" TextWrapping="Wrap"/>
+                    <TextBox x:Name="TypeRules" Style="{StaticResource PanelInput}" Height="72" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,4,0,6"/>
+                    <WrapPanel>
+                        <Button Content="应用浏览设置" Style="{StaticResource PanelAction}" Click="SaveBrowse"/>
+                        <Button Content="恢复默认值" Style="{StaticResource PanelAction}" Click="ResetBrowse"/>
+                        <TextBlock x:Name="BrowseResult" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                    </WrapPanel>
                     <TextBlock Text="剪贴板与引用" FontSize="16" FontWeight="SemiBold" Margin="0,22,0,8"
                                Foreground="{DynamicResource Brush.TextPrimary}"/>
                     <CheckBox Style="{StaticResource PanelCheck}" x:Name="WarnCrossLibraryCut"
