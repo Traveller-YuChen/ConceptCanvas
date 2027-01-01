@@ -5,7 +5,10 @@ namespace ConceptCanvas.Workspace
 {
     public static class WorkplaceLayout
     {
-        public static readonly string ProjectRoot = ResolveProjectRoot();
+        public static readonly bool Installed = AppContext.TryGetSwitch("ConceptCanvas.Installed", out bool enabled) && enabled;
+        public static readonly string ProjectRoot = Installed
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ConceptCanvas")
+            : ResolveProjectRoot();
         public static readonly string RuntimeRoot = Path.Combine(ProjectRoot, ".runtime-data");
         public static readonly string ProcessWorkspaceRoot = Path.Combine(RuntimeRoot, "process-workspace");
         public static readonly string DefaultStorageRoot = Path.Combine(RuntimeRoot, "default-storage");

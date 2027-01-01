@@ -21,6 +21,8 @@ internal static class LibraryRoot
             catch (UnauthorizedAccessException) { path = ""; }
             if (Path.IsPathFullyQualified(path)) return path;
         }
+        if (AppContext.TryGetSwitch("ConceptCanvas.Installed", out bool installed) && installed)
+            return Path.Combine(Data, "Resources");
         return Choose(Path.Combine(Data, "Resources"), AppContext.BaseDirectory);
     }
 

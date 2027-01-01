@@ -20,7 +20,7 @@ public partial class MainWindow
     }
     // A portable build can be launched from a shortcut with a different working directory.
     internal static string SessionPath { get; } = Path.Combine(
-        File.Exists(Path.Combine(WorkplaceLayout.ProjectRoot, "ConceptCanvas.csproj"))
+        WorkplaceLayout.Installed || File.Exists(Path.Combine(WorkplaceLayout.ProjectRoot, "ConceptCanvas.csproj"))
             ? WorkplaceLayout.ProjectRoot : AppContext.BaseDirectory, ".runtime-data", "session.json");
     internal Task SessionReady { get; private set; } = Task.CompletedTask;
 
@@ -75,6 +75,24 @@ public partial class MainWindow
         if (!File.Exists(SessionPath) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
             WindowState = WindowState.Maximized;
+            if (WorkplaceLayout.Installed && !File.Exists(SessionPath) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                try
+                {
+                    const string sample = "雾港来信.ccanvas";
+                    string folder = Path.Combine(WorkplaceLayout.ProjectRoot, "Examples");
+                    string path = Path.Combine(folder, sample);
+                    Directory.CreateDirectory(folder);
+                    if (!File.Exists(path)) File.Copy(Path.Combine(AppContext.BaseDirectory, "Samples", sample), path);
+                    await _viewModel.OpenLocalFileAsync(path);
+                    ReportSession("欢迎来到雾港。单击“沈岚”查看设定，按 F1 学习操作。可用“画布另存为”保存自己的版本。");
+                    return;
+                }
+                catch (Exception ex) when (IsUnavailable(ex))
+                {
+                    ReportSession("示例未能打开，可按 Ctrl+N 新建画布。", ex.Message);
+                }
+            }
             await _viewModel.EnsureStartPageAsync();
             return;
         }

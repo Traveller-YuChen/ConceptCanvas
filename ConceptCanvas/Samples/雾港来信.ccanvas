@@ -1,0 +1,146 @@
+{
+  "Version": 2,
+  "CanvasId": "7117e646-4b88-4dc8-85f5-95e2341f6a67",
+  "Elements": [
+    {
+      "Type": "Concept",
+      "Id": "f2c09bf4-7ade-4c53-ad70-1357d5b1aa92",
+      "X": -70,
+      "Y": -36,
+      "Name": "沈岚",
+      "Body": "## 守灯人的女儿\n\n三年前，父亲在雾中失踪。今天，一封盖着明日邮戳的信从旧港送来。\n\n> 午夜不要点亮第三盏灯。\n\n**试试看**　按 Ctrl+E 切换阅读模式。单击其他节点追查这封信。"
+    },
+    {
+      "Type": "Concept",
+      "Id": "e3f7b355-1808-4bf8-9921-ae4e3f5301b1",
+      "X": -355,
+      "Y": -36,
+      "Name": "闻舟",
+      "Body": "## 摆渡人\n\n每晚最后一艘渡船都由他掌舵。他说自己从不登岸，靴底却沾着白塔的石灰。"
+    },
+    {
+      "Type": "Concept",
+      "Id": "6fab1d98-8880-4467-8c43-9b2ca4976838",
+      "X": 215,
+      "Y": -36,
+      "Name": "渡口商会",
+      "Body": "## 账房里的秘密\n\n每逢无月的夜晚，商会就多付一份守灯人的薪水。\n\n收款人签的是沈岚父亲的名字。"
+    },
+    {
+      "Type": "Concept",
+      "Id": "4c4c3c60-4fec-4191-aa29-e7b535366892",
+      "X": -70,
+      "Y": -218,
+      "Name": "明日的信",
+      "Body": "## 没有寄信人的信\n\n信纸背面有一道水痕。迎着灯光看，水痕恰好勾出一条废弃的航道。"
+    },
+    {
+      "Type": "Concept",
+      "Id": "9fd22ff1-0bdf-470c-8a89-22ea39f6485d",
+      "X": -70,
+      "Y": 146,
+      "Name": "白塔",
+      "Body": "## 旧港的第三盏灯\n\n钟楼下藏着一台停走的潮汐钟。每到午夜，指针就会向后退一分钟。"
+    },
+    {
+      "Type": "Table",
+      "Id": "9c1ca381-0c8b-4712-afe4-2da32a99926b",
+      "X": 152,
+      "Y": 107,
+      "ColumnWidths": [
+        100,
+        142
+      ],
+      "RowHeights": [
+        32,
+        32,
+        32
+      ],
+      "Cells": [
+        [
+          "时间",
+          "待查线索"
+        ],
+        [
+          "22:10",
+          "渡船离港"
+        ],
+        [
+          "00:00",
+          "白塔熄灯"
+        ]
+      ]
+    }
+  ],
+  "Edges": [
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "e3f7b355-1808-4bf8-9921-ae4e3f5301b1"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "f2c09bf4-7ade-4c53-ad70-1357d5b1aa92"
+      },
+      "Label": "送信给"
+    },
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "f2c09bf4-7ade-4c53-ad70-1357d5b1aa92"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "4c4c3c60-4fec-4191-aa29-e7b535366892"
+      },
+      "Label": "收到"
+    },
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "f2c09bf4-7ade-4c53-ad70-1357d5b1aa92"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "6fab1d98-8880-4467-8c43-9b2ca4976838"
+      },
+      "Label": "追查"
+    },
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "f2c09bf4-7ade-4c53-ad70-1357d5b1aa92"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "9fd22ff1-0bdf-470c-8a89-22ea39f6485d"
+      },
+      "Label": "守护"
+    },
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "e3f7b355-1808-4bf8-9921-ae4e3f5301b1"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "9fd22ff1-0bdf-470c-8a89-22ea39f6485d"
+      },
+      "Label": "深夜登岸"
+    },
+    {
+      "From": {
+        "Type": "Concept",
+        "Id": "6fab1d98-8880-4467-8c43-9b2ca4976838"
+      },
+      "To": {
+        "Type": "Concept",
+        "Id": "4c4c3c60-4fec-4191-aa29-e7b535366892"
+      },
+      "Label": "追回"
+    }
+  ],
+  "CenterX": 14,
+  "CenterY": -5,
+  "Zoom": 0.85
+}

@@ -39,4 +39,13 @@
         <None Update="Markdig.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
+  <PropertyGroup Condition="'$(InstallerBuild)' == 'true'">
+    <Version>0.7.0</Version>
+    <Product>概念画布 ConceptCanvas</Product>
+    <ApplicationIcon>Resources\Icons\ConceptCanvas.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(InstallerBuild)' == 'true'">
+    <RuntimeHostConfigurationOption Include="ConceptCanvas.Installed" Value="true" />
+    <None Update="Samples\*.ccanvas" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
