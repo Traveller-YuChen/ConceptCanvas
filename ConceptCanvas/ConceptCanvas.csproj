@@ -2,6 +2,7 @@
 
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
+        <Version>0.19.0</Version>
         <DefaultItemExcludes>$(DefaultItemExcludes);.runtime-data/**</DefaultItemExcludes>
         <TargetFramework>net8.0-windows</TargetFramework>
         <Nullable>enable</Nullable>
@@ -41,7 +42,6 @@
     </ItemGroup>
 
   <PropertyGroup Condition="'$(PortableBuild)' == 'true'">
-    <Version>0.7.1</Version>
     <Product>概念画布 ConceptCanvas</Product>
     <ApplicationIcon>Resources\Icons\ConceptCanvas.ico</ApplicationIcon>
   </PropertyGroup>

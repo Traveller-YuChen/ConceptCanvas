@@ -1,4 +1,4 @@
-﻿概念画布  /  ConceptCanvas  v0.07.1 便携体验版
+﻿概念画布  /  ConceptCanvas  v-0.19 便携体验版
 Windows 10 / 11 x64     内置 .NET 8 桌面运行库
 
 第一次使用

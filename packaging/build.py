@@ -1,4 +1,4 @@
-"""Create the v0.07.1 portable x64 ZIP from the tracked working files."""
+"""Create the v-0.19 portable x64 ZIP from the tracked working files."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from subprocess import run, check_output
@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 here = Path(__file__).resolve().parent
 repo = here.parent
-name = "ConceptCanvas-v0.07.1-Portable-win-x64.zip"
+name = "ConceptCanvas-v-0.19-win-x64.zip"
 out = repo / "ConceptCanvas" / "artifacts" / name
 if out.exists():
     raise SystemExit(f"请先移走旧安装包 {out}")
